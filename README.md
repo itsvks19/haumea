@@ -6,6 +6,8 @@ A code editor library for Android, written in Jetpack Compose and Rust.
 
 It stays smooth on a real phone, even with large files.
 
+## Screenshots
+
 <p align="center">
   <img src="docs/screenshots/editor.png" width="30%" alt="Editor">
   <img src="docs/screenshots/diff.png" width="30%" alt="Diff view">
