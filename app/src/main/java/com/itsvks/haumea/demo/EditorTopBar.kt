@@ -541,10 +541,6 @@ private fun FileMenuItems(
         onDismiss()
         onOpenSampleTab("kotlin")
     }
-    IdeMenuItem("Open View.java", colors, badge = "java") {
-        onDismiss()
-        onOpenSampleTab("java")
-    }
     IdeMenuItem("Open index.html", colors, badge = "link") {
         onDismiss()
         onOpenSampleTab("html")

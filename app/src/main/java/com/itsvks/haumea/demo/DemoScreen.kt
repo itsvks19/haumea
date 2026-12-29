@@ -142,11 +142,6 @@ fun DemoScreen(modifier: Modifier = Modifier) {
             value = DemoSamples.kotlin(context)
         }
     }
-    val sampleJava by produceState("") {
-        withContext(Dispatchers.IO) {
-            value = DemoSamples.java(context)
-        }
-    }
     val sampleHtml by produceState("") {
         withContext(Dispatchers.IO) {
             value = DemoSamples.html(context)
@@ -178,11 +173,6 @@ fun DemoScreen(modifier: Modifier = Modifier) {
             "kotlin" -> "kotlin" to ("Demo.kt" to EditorState(
                 initialText = sampleKotlin,
                 language = Language.Kotlin,
-            ))
-
-            "java" -> "java" to ("View.java" to EditorState(
-                initialText = sampleJava,
-                language = Language.Java,
             ))
 
             "html" -> "html" to ("index.html" to EditorState(

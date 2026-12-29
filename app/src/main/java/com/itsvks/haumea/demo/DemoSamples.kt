@@ -12,7 +12,6 @@ internal object DemoSamples {
     fun toml(context: Context): String = read(context, "Cargo.toml")
     fun tomlHighlights(context: Context): String = readAsset(context, "queries/toml/highlights.scm")
     fun kotlin(context: Context): String = read(context, "Demo.kt")
-    fun java(context: Context): String = read(context, "View.java")
     fun html(context: Context): String = read(context, "index.html")
     fun injections(context: Context): String = read(context, "injections.js")
     fun mergeBase(context: Context): String = read(context, "merge/base.rs")
