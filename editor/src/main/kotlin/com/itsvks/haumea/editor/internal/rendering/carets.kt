@@ -106,8 +106,9 @@ internal fun DrawScope.drawEditorCarets(
             val visualLine = resolvedLine.visualLineOf(displayColumn)
             val extraTopRows = state.topExtraLineCount(caretLine)
 
+            val scrollYD = if (zoom == 1f) state.scrollYD else scrollY.toDouble()
             lineTopY =
-                (state.visualIndex.prefixSum(caretLine) + extraTopRows) * lineHeight - scrollY + visualLine * lineHeight
+                ((state.visualIndex.prefixSum(caretLine) + extraTopRows).toDouble() * lineHeight.toDouble() - scrollYD + visualLine.toDouble() * lineHeight.toDouble()).toFloat()
             if (lineTopY + lineHeight < 0f || lineTopY > size.height) return
 
             caretX = textStartX + leftX * zoom - scrollX

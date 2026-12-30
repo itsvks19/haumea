@@ -27,7 +27,7 @@ import com.itsvks.haumea.editor.internal.defaultLineCommentPrefix
 import com.itsvks.haumea.editor.internal.foldRangeCount
 import com.itsvks.haumea.editor.internal.formatSemanticsStateDescription
 import com.itsvks.haumea.editor.internal.maxScrollXPx
-import com.itsvks.haumea.editor.internal.maxScrollYPx
+import com.itsvks.haumea.editor.internal.maxScrollYPxD
 import com.itsvks.haumea.editor.internal.toDocumentOffset
 import com.itsvks.haumea.editor.internal.toRelativeRange
 import com.itsvks.haumea.event.Copy
@@ -99,16 +99,17 @@ internal fun Modifier.editorSemantics(
     }
 
     scrollBy { x, y ->
-        val maxY = state.maxScrollYPx(state.lineHeightPx, state.viewportHeight.toFloat())
+        val maxY = state.maxScrollYPxD(state.lineHeightPx, state.viewportHeight.toFloat())
         val maxX = if (state.settings.wordWrap) {
             0f
         } else {
             state.maxScrollXPx(state.charWidthPx, state.viewportWidth - state.textStartXPx)
         }
-        val newY = (state.scrollY + y).coerceIn(0f, maxY)
+        val oldY = state.scrollYD
+        val newY = (oldY + y.toDouble()).coerceIn(0.0, maxY)
         val newX = (state.scrollX + x).coerceIn(0f, maxX)
-        val moved = newY != state.scrollY || newX != state.scrollX
-        state.scrollY = newY
+        val moved = newY != oldY || newX != state.scrollX
+        state.setScrollYD(newY)
         state.scrollX = newX
         moved
     }

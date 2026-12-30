@@ -7,7 +7,7 @@ import androidx.compose.ui.text.SpanStyle
 import com.itsvks.haumea.editor.EditorState
 import com.itsvks.haumea.editor.internal.input.PendingZoomAnchor
 import com.itsvks.haumea.editor.internal.contentWidthPx
-import com.itsvks.haumea.editor.internal.maxScrollYPx
+import com.itsvks.haumea.editor.internal.maxScrollYPxD
 import com.itsvks.haumea.editor.internal.rendering.EditorMetrics
 import kotlin.math.max
 
@@ -85,8 +85,8 @@ internal fun SyncStateMetrics(
         lastThemeState.charWidth = metrics.charWidth
 
         if (pendingZoomAnchor.active) {
-            val maxY = state.maxScrollYPx(metrics.lineHeight, state.viewportHeight.toFloat())
-            state.scrollY = (pendingZoomAnchor.row * metrics.lineHeight - pendingZoomAnchor.pivotY).coerceIn(0f, maxY)
+            val maxY = state.maxScrollYPxD(metrics.lineHeight, state.viewportHeight.toFloat())
+            state.setScrollYD((pendingZoomAnchor.row.toDouble() * metrics.lineHeight.toDouble() - pendingZoomAnchor.pivotY.toDouble()).coerceIn(0.0, maxY))
 
             if (!state.settings.wordWrap) {
                 val anchorX = pendingZoomAnchor.column * metrics.charWidth

@@ -3,6 +3,7 @@ package com.itsvks.haumea.editor
 import android.util.SparseArray
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -105,7 +106,11 @@ import com.itsvks.haumea.editor.internal.prefetchImpl
 import com.itsvks.haumea.editor.internal.prefixBeforeCursorImpl
 import com.itsvks.haumea.editor.internal.previousSnippetStopImpl
 import com.itsvks.haumea.editor.internal.previousVcsChangeImpl
+import com.itsvks.haumea.editor.internal.clearAutoFolds
+import com.itsvks.haumea.editor.internal.foldRangeAtImpl
+import com.itsvks.haumea.editor.internal.cancelActiveParse
 import com.itsvks.haumea.editor.internal.rebuildHiddenRanges
+import com.itsvks.haumea.editor.internal.rebuildRegionFoldIndex
 import com.itsvks.haumea.editor.internal.refreshAutoFolds
 import com.itsvks.haumea.editor.internal.refreshSelectionInfoImpl
 import com.itsvks.haumea.editor.internal.refreshVcsDiffImpl
@@ -356,6 +361,20 @@ class EditorState(
      */
     var scrollY by mutableFloatStateOf(0f)
         internal set
+
+    /**
+     * High-precision vertical scroll offset in pixels, avoiding Float quantization beyond ~16.7M px
+     * (e.g. 500k+ lines at high density or zoom).
+     */
+    internal var scrollYD by mutableDoubleStateOf(0.0)
+        private set
+
+    @JvmName("assignScrollYD")
+    internal fun setScrollYD(value: Double) {
+        val safe = if (value.isFinite()) value.coerceAtLeast(0.0) else 0.0
+        scrollYD = safe
+        scrollY = safe.toFloat()
+    }
 
     internal var revealTick by mutableIntStateOf(0)
     internal var caretOn by mutableStateOf(true)
@@ -619,6 +638,15 @@ class EditorState(
     internal val preparedCache = SparseArray<PreparedLine>()
 
     internal val foldMap = SparseArray<FoldRange>()
+    internal var autoFoldStarts: IntArray = EMPTY_INT_ARRAY
+    internal var autoFoldEnds: IntArray = EMPTY_INT_ARRAY
+    internal var autoFoldKinds: ByteArray = EMPTY_BYTE_ARRAY
+    internal val autoFoldPlaceholders = SparseArray<String>()
+    internal var regionFoldStarts: IntArray = EMPTY_INT_ARRAY
+    internal var regionFoldEnds: IntArray = EMPTY_INT_ARRAY
+    internal var regionFoldParents: IntArray = EMPTY_INT_ARRAY
+    internal var stickyAncestorLines: IntArray = IntArray(64)
+    internal var stickyAncestorEnds: IntArray = IntArray(64)
     internal var useLspFolds = false
     internal val collapsedStarts = HashSet<Int>()
     internal var hiddenRanges: List<IntRange> = emptyList()
@@ -645,6 +673,8 @@ class EditorState(
 
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal var parseJob: Job? = null
+    internal var parseCancelHandle: Long = 0L
+    internal var foldJob: Job? = null
     internal var searchJob: Job? = null
     internal var searchRequestId = 0
     internal var vcsDiffProvider: DiffProvider? = null
@@ -761,8 +791,12 @@ class EditorState(
             if (newSettings.autoFoldEnabled) {
                 refreshAutoFolds()
             } else {
+                foldJob?.cancel()
+                foldJob = null
                 foldMap.clear()
+                clearAutoFolds()
                 collapsedStarts.clear()
+                rebuildRegionFoldIndex()
                 rebuildHiddenRanges()
             }
         }
@@ -998,7 +1032,7 @@ class EditorState(
 
     fun setFoldRanges(ranges: List<FoldRange>) = setFoldRangesImpl(ranges)
     fun clearFoldRanges() = clearFoldRangesImpl()
-    fun foldRangeAt(line: Int): FoldRange? = foldMap.get(line)
+    fun foldRangeAt(line: Int): FoldRange? = foldRangeAtImpl(line)
     fun isFolded(line: Int): Boolean = collapsedStarts.contains(line)
     fun isLineHidden(line: Int): Boolean = isLineHiddenImpl(line)
     fun foldLine(line: Int): Boolean = foldLineImpl(line)
@@ -1931,7 +1965,9 @@ class EditorState(
     override fun close() {
         if (closed) return
         closed = true
-        parseJob?.cancel()
+        cancelActiveParse()
+        foldJob?.cancel()
+        foldJob = null
         searchJob?.cancel()
         vcsDiffJob?.cancel()
         vcsDiffProvider?.close()
@@ -1947,6 +1983,7 @@ class EditorState(
         internal const val SYNC_PARSE_LIMIT = 64 * 1024
         internal const val SYNC_SEARCH_LIMIT = 64 * 1024
         internal const val SYNC_EDIT_THRESHOLD = 16 * 1024
+        internal const val SYNC_EDIT_DOC_LIMIT = 512 * 1024
 
         internal const val SEARCH_DEBOUNCE_MS = 80L
         internal const val MAX_SEARCH_MATCHES = 5_000
@@ -1956,6 +1993,7 @@ class EditorState(
         internal const val DEFAULT_LOAD_CHUNK_BYTES = 256 * 1024
 
         internal val EMPTY_INT_ARRAY = IntArray(0)
+        internal val EMPTY_BYTE_ARRAY = ByteArray(0)
         internal val EMPTY_STYLE_TABLE = emptyArray<SpanStyle?>()
         internal val EMPTY_SPAN_STYLES = emptyArray<SpanStyle>()
     }

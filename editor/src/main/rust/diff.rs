@@ -83,11 +83,224 @@ pub fn diff_ropes(orig: &Rope, modified: &Rope, ignore_whitespace: bool, include
         };
     }
 
+    // Trim shared whole-line prefix and suffix directly over Rope chunks so typical edits
+    // in huge files only materialize the differing middle window instead of both full ropes.
+    if !ignore_whitespace {
+        let orig_len = orig.byte_len();
+        let mod_len = modified.byte_len();
+        let (prefix_lines, prefix_bytes) = common_prefix_whole_lines(orig, modified);
+        let (suffix_lines, orig_mid_end, mod_mid_end) = common_suffix_whole_lines(orig, modified, prefix_bytes);
+
+        let old_lines = RopeLines::from_byte_range(orig, prefix_bytes, orig_mid_end);
+        let new_lines = RopeLines::from_byte_range(modified, prefix_bytes, mod_mid_end);
+        let old_refs = old_lines.as_refs();
+        let new_refs = new_lines.as_refs();
+
+        let mut mid = diff_line_refs(&old_refs, &new_refs, false, include_inline);
+        if prefix_lines > 0 || suffix_lines > 0 {
+            let mut ops = Vec::with_capacity(mid.ops.len() + 2);
+            if prefix_lines > 0 {
+                ops.push(DiffOp {
+                    kind: DiffOpKind::Equal,
+                    old_start: 0,
+                    old_end: prefix_lines,
+                    new_start: 0,
+                    new_end: prefix_lines,
+                });
+            }
+            for mut op in mid.ops {
+                op.old_start += prefix_lines;
+                op.old_end += prefix_lines;
+                op.new_start += prefix_lines;
+                op.new_end += prefix_lines;
+                if let Some(last) = ops.last_mut()
+                    && last.kind == DiffOpKind::Equal
+                    && op.kind == DiffOpKind::Equal
+                {
+                    last.old_end = op.old_end;
+                    last.new_end = op.new_end;
+                } else {
+                    ops.push(op);
+                }
+            }
+            if suffix_lines > 0 {
+                let old_total = prefix_lines + old_refs.len() + suffix_lines;
+                let new_total = prefix_lines + new_refs.len() + suffix_lines;
+                let old_suf_start = prefix_lines + old_refs.len();
+                let new_suf_start = prefix_lines + new_refs.len();
+                if let Some(last) = ops.last_mut()
+                    && last.kind == DiffOpKind::Equal
+                {
+                    last.old_end = old_total;
+                    last.new_end = new_total;
+                } else {
+                    ops.push(DiffOp {
+                        kind: DiffOpKind::Equal,
+                        old_start: old_suf_start,
+                        old_end: old_total,
+                        new_start: new_suf_start,
+                        new_end: new_total,
+                    });
+                }
+            }
+            for sp in &mut mid.inline_spans {
+                sp.line += prefix_lines;
+            }
+            let _ = (orig_len, mod_len);
+            return DiffOutput {
+                ops,
+                inline_spans: mid.inline_spans,
+            };
+        }
+        return mid;
+    }
+
     let old_lines = RopeLines::from_rope(orig);
     let new_lines = RopeLines::from_rope(modified);
     let old_refs = old_lines.as_refs();
     let new_refs = new_lines.as_refs();
     diff_line_refs(&old_refs, &new_refs, ignore_whitespace, include_inline)
+}
+
+/// Scans shared leading bytes across both ropes and snaps back to the last complete `\n` boundary.
+fn common_prefix_whole_lines(a: &Rope, b: &Rope) -> (usize, usize) {
+    let mut ai = a.chunks().map(str::as_bytes);
+    let mut bi = b.chunks().map(str::as_bytes);
+    let mut ac: &[u8] = &[];
+    let mut bc: &[u8] = &[];
+    let mut matched_bytes = 0usize;
+    let mut matched_lines = 0usize;
+    let mut last_nl_bytes = 0usize;
+    let mut last_nl_lines = 0usize;
+
+    loop {
+        if ac.is_empty() {
+            let Some(next) = ai.next() else { break };
+            ac = next;
+        }
+        if bc.is_empty() {
+            let Some(next) = bi.next() else { break };
+            bc = next;
+        }
+        let n = ac.len().min(bc.len());
+        let eq = if ac[..n] == bc[..n] {
+            n
+        } else {
+            ac[..n].iter().zip(&bc[..n]).position(|(x, y)| x != y).unwrap_or(n)
+        };
+        let slice = &ac[..eq];
+        if let Some(rel) = slice.iter().rposition(|&b| b == b'\n') {
+            let nl_in_slice = slice[..=rel].iter().filter(|&&b| b == b'\n').count();
+            last_nl_bytes = matched_bytes + rel + 1;
+            last_nl_lines = matched_lines + nl_in_slice;
+            matched_lines = last_nl_lines;
+        }
+        matched_bytes += eq;
+        if eq < n {
+            break;
+        }
+        ac = &ac[n..];
+        bc = &bc[n..];
+    }
+    (last_nl_lines, last_nl_bytes)
+}
+
+/// Scans shared trailing bytes in `[prefix_bytes..end]` and snaps forward to the first complete line boundary.
+fn common_suffix_whole_lines(a: &Rope, b: &Rope, prefix_bytes: usize) -> (usize, usize, usize) {
+    let a_len = a.byte_len();
+    let b_len = b.byte_len();
+    let a_rem = a_len.saturating_sub(prefix_bytes);
+    let b_rem = b_len.saturating_sub(prefix_bytes);
+    let max_suf = a_rem.min(b_rem);
+    if max_suf == 0 {
+        return (0, a_len, b_len);
+    }
+
+    const BLOCK: usize = 64 * 1024;
+    let mut a_buf = Vec::with_capacity(BLOCK);
+    let mut b_buf = Vec::with_capacity(BLOCK);
+    let mut suf_len = 0usize;
+    let mut matched = false;
+
+    while suf_len < max_suf {
+        let take = BLOCK.min(max_suf - suf_len);
+        let a_start = a_len - suf_len - take;
+        let b_start = b_len - suf_len - take;
+        a_buf.clear();
+        b_buf.clear();
+        for ch in a.byte_slice(a_start..a_len - suf_len).chunks() {
+            a_buf.extend_from_slice(ch.as_bytes());
+        }
+        for ch in b.byte_slice(b_start..b_len - suf_len).chunks() {
+            b_buf.extend_from_slice(ch.as_bytes());
+        }
+        let mut eq = 0usize;
+        while eq < take && a_buf[take - 1 - eq] == b_buf[take - 1 - eq] {
+            eq += 1;
+        }
+        suf_len += eq;
+        if eq < take {
+            matched = true;
+            break;
+        }
+    }
+    let _ = matched;
+    if suf_len == 0 {
+        return (0, a_len, b_len);
+    }
+
+    let mut a_suf_start = a_len - suf_len;
+    let mut b_suf_start = b_len - suf_len;
+
+    // Check if the match already starts cleanly on a line boundary in BOTH ropes.
+    let starts_on_line = |rope: &Rope, pos: usize| -> bool {
+        if pos == prefix_bytes {
+            return true;
+        }
+        rope.byte_slice(pos - 1..pos)
+            .chunks()
+            .next()
+            .and_then(|s| s.as_bytes().first())
+            .is_some_and(|&b| b == b'\n')
+    };
+
+    if !(starts_on_line(a, a_suf_start) && starts_on_line(b, b_suf_start)) {
+        // Advance past the partial line to the next '\n' (inclusive).
+        let mut skip = 0usize;
+        let mut found_nl = false;
+        for ch in a.byte_slice(a_suf_start..a_len).chunks() {
+            if let Some(pos) = ch.as_bytes().iter().position(|&x| x == b'\n') {
+                skip += pos + 1;
+                found_nl = true;
+                break;
+            }
+            skip += ch.len();
+        }
+        if !found_nl || a_suf_start + skip >= a_len || b_suf_start + skip >= b_len {
+            return (0, a_len, b_len);
+        }
+        a_suf_start += skip;
+        b_suf_start += skip;
+    }
+
+    let suf_lines = count_slice_lines(a, a_suf_start, a_len);
+    (suf_lines, a_suf_start, b_suf_start)
+}
+
+fn count_slice_lines(rope: &Rope, start: usize, end: usize) -> usize {
+    if end <= start {
+        return 0;
+    }
+    let mut newlines = 0usize;
+    let mut last_byte = 0u8;
+    for chunk in rope.byte_slice(start..end).chunks() {
+        let bytes = chunk.as_bytes();
+        newlines += bytes.iter().filter(|&&b| b == b'\n').count();
+        if let Some(&b) = bytes.last() {
+            last_byte = b;
+        }
+    }
+    if last_byte == b'\n' { newlines } else { newlines + 1 }
 }
 
 struct RopeLines {
@@ -96,9 +309,13 @@ struct RopeLines {
 }
 
 impl RopeLines {
-    /// Collects all lines into a single contiguous buffer + `(start, end)` byte ranges.
     fn from_rope(rope: &Rope) -> Self {
-        let len = rope.byte_len();
+        Self::from_byte_range(rope, 0, rope.byte_len())
+    }
+
+    /// Collects lines in byte range `[start_byte, end_byte)` into a contiguous buffer.
+    fn from_byte_range(rope: &Rope, start_byte: usize, end_byte: usize) -> Self {
+        let len = end_byte.saturating_sub(start_byte);
         if len == 0 {
             return Self {
                 buf: String::new(),
@@ -106,7 +323,7 @@ impl RopeLines {
             };
         }
         let mut buf = String::with_capacity(len);
-        for chunk in rope.chunks() {
+        for chunk in rope.byte_slice(start_byte..end_byte).chunks() {
             buf.push_str(chunk);
         }
         let bytes = buf.as_bytes();

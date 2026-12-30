@@ -29,7 +29,7 @@ internal class HitTester(
     private val linkClickMode: LinkClickMode,
 ) {
     fun lineAtY(y: Float): Int {
-        val visualRow = ((y + state.scrollY) / metrics.lineHeight).toInt().coerceAtLeast(0)
+        val visualRow = ((y.toDouble() + state.scrollYD) / metrics.lineHeight.toDouble()).toInt().coerceAtLeast(0)
         return state.visualIndex.findLineAtRow(visualRow)
     }
 
@@ -38,7 +38,7 @@ internal class HitTester(
         state.prefetch(line, line, measurer, metrics.style)
         val cachedLine = state.cachedLine(line) ?: return state.cursor
         val rowStart = state.visualIndex.prefixSum(line) + state.topExtraLineCount(line)
-        val localY = (position.y + state.scrollY - rowStart * metrics.lineHeight)
+        val localY = (position.y.toDouble() + state.scrollYD - rowStart.toDouble() * metrics.lineHeight.toDouble()).toFloat()
             .coerceIn(0f, (cachedLine.heightPx(metrics.lineHeight) - 1f).coerceAtLeast(0f))
         val localX = (position.x - metrics.textStartX + state.scrollX).coerceAtLeast(0f)
         val displayColumn = cachedLine.offsetAt(localX, localY, metrics.charWidth)
@@ -73,10 +73,12 @@ internal class HitTester(
     ): Int {
         if (!state.settings.stickyLines) return 0
 
+        val scrollYD = if (scrollY == state.scrollY) state.scrollYD else scrollY.toDouble()
+        val lineHeightD = lineHeight.toDouble()
         val totalRows = state.visualIndex.total().coerceAtLeast(1)
-        val firstRow = (scrollY / lineHeight).toInt().coerceIn(0, totalRows - 1)
+        val firstRow = (scrollYD / lineHeightD).toInt().coerceIn(0, totalRows - 1)
         val maxSticky = state.settings.maxStickyLines.coerceAtLeast(1)
-        val probeRow = ((scrollY + maxSticky * lineHeight) / lineHeight).toInt().coerceIn(firstRow, totalRows - 1)
+        val probeRow = ((scrollYD + maxSticky * lineHeightD) / lineHeightD).toInt().coerceIn(firstRow, totalRows - 1)
         val firstLine = state.visualIndex.findLineAtRow(firstRow)
         val probeLine = state.visualIndex.findLineAtRow(probeRow) + 1
         val candidateCount = state.collectStickyLines(
@@ -92,8 +94,8 @@ internal class HitTester(
         for (index in 0 until candidateCount) {
             val startLine = caches.stickyLinesBuffer[index]
             val endLine = caches.stickyEndsBuffer[index]
-            val startY = state.visualIndex.prefixSum(startLine) * lineHeight - scrollY
-            val endY = state.visualIndex.prefixSum(endLine) * lineHeight - scrollY
+            val startY = (state.visualIndex.prefixSum(startLine).toDouble() * lineHeightD - scrollYD).toFloat()
+            val endY = (state.visualIndex.prefixSum(endLine).toDouble() * lineHeightD - scrollYD).toFloat()
             if (startY < stackBottom && endY > stackBottom) {
                 val y = min(stackBottom, endY - lineHeight)
                 outLines[outCount] = startLine

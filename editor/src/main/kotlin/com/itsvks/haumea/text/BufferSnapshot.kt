@@ -31,6 +31,14 @@ value class BufferSnapshot internal constructor(internal val ptr: Long) {
 
     internal fun parse(langId: String) = SyntaxTree(SyntaxEngine.parseSnapshot(ptr, langId))
 
+    internal fun parseCancellable(langId: String, cancelToken: Long) =
+        SyntaxTree(SyntaxEngine.parseSnapshotCancellable(ptr, langId, cancelToken))
+
+    internal fun foldingRangesForTree(tree: SyntaxTree) =
+        SyntaxEngine.foldingRangesForTree(ptr, tree.ptr)
+
+    internal fun foldingRanges() = SyntaxEngine.foldingRangesSnapshot(ptr)
+
     internal fun diffTo(
         modified: BufferSnapshot,
         ignoreWhitespace: Boolean,

@@ -16,7 +16,8 @@ private fun EditorState.captureAnnotationsOrNull(): AnnotationSnap? {
     val hasDiags = diagnosticsByLine.isNotEmpty()
     val hasGutter = gutterMarkersByLine.isNotEmpty()
     val hasLenses = codeLensByLine.isNotEmpty()
-    val hasFolds = foldMap.isNotEmpty() || collapsedStarts.isNotEmpty() || useLspFolds
+    // Auto-folds are derived from the syntax tree and never need cloning into undo snapshots.
+    val hasFolds = useLspFolds || collapsedStarts.isNotEmpty()
 
     if (!hasDiags && !hasGutter && !hasLenses && !hasFolds) return null
 
@@ -25,7 +26,7 @@ private fun EditorState.captureAnnotationsOrNull(): AnnotationSnap? {
         allDiagnostics = allDiagnosticsList,
         gutterMarkers = copySparseOrNull(gutterMarkersByLine),
         codeLenses = copySparseOrNull(codeLensByLine),
-        folds = copySparseOrNull(foldMap),
+        folds = if (useLspFolds) copySparseOrNull(foldMap) else null,
         collapsedStarts = if (collapsedStarts.isEmpty()) null else HashSet(collapsedStarts),
         useLspFolds = useLspFolds,
     )
@@ -42,6 +43,7 @@ private fun EditorState.restoreAnnotations(snap: AnnotationSnap?) {
     restoreSparse(codeLensByLine, snap?.codeLenses)
     useLspFolds = snap?.useLspFolds ?: false
     restoreSparse(foldMap, snap?.folds)
+    rebuildRegionFoldIndex()
     collapsedStarts.clear()
     snap?.collapsedStarts?.let { collapsedStarts.addAll(it) }
 }
@@ -81,7 +83,7 @@ internal fun EditorState.swapHistory(
     invalidateLayouts()
     if (hasGrammar && syntaxReady && settings.autoFoldEnabled && !useLspFolds && s.annotations?.folds == null) {
         refreshAutoFolds()
-    } else if (foldMap.isNotEmpty() || collapsedStarts.isNotEmpty()) {
+    } else if (foldRangeCount() > 0 || collapsedStarts.isNotEmpty()) {
         rebuildHiddenRanges()
     }
     resetVisualIndex(lineCount)

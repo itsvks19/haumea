@@ -74,6 +74,7 @@ internal fun EditorState.shiftLineAnnotations(editLine: Int, oldLastLine: Int, d
 
     if (useLspFolds) {
         shiftLspFolds(foldMap, collapsedStarts, editLine, oldLastLine, delta)
+        rebuildRegionFoldIndex()
         rebuildHiddenRanges()
     } else if (collapsedStarts.isNotEmpty()) {
         shiftCollapsedStarts(collapsedStarts, editLine, oldLastLine, delta)
@@ -402,7 +403,7 @@ internal fun EditorState.prefetchImpl(
         }
 
         if (deltaRowsAbove != 0 && lineHeightPx > 0f) {
-            scrollY = (scrollY + deltaRowsAbove * lineHeightPx).coerceAtLeast(0f)
+            setScrollYD((scrollYD + deltaRowsAbove.toDouble() * lineHeightPx.toDouble()).coerceAtLeast(0.0))
         }
     }
 

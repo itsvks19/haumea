@@ -17,7 +17,7 @@ import com.itsvks.haumea.editor.EditorState
 import com.itsvks.haumea.editor.LinkClickMode
 import com.itsvks.haumea.editor.internal.computeEdgeAutoScrollDelta
 import com.itsvks.haumea.editor.internal.maxScrollXPx
-import com.itsvks.haumea.editor.internal.maxScrollYPx
+import com.itsvks.haumea.editor.internal.maxScrollYPxD
 import com.itsvks.haumea.editor.internal.rendering.EditorMetrics
 import com.itsvks.haumea.editor.internal.selectColumnBoxImpl
 import com.itsvks.haumea.event.DoubleTap
@@ -160,10 +160,10 @@ internal fun Modifier.editorSelectionHandleDrag(
                     if (deltaY != 0f || deltaX != 0f) {
                         var scrolled = false
                         if (deltaY != 0f) {
-                            val maxY = state.maxScrollYPx(lineHeight, viewportHeight)
-                            val oldY = state.scrollY
-                            state.scrollY = (oldY + deltaY).coerceIn(0f, maxY)
-                            if (state.scrollY != oldY) scrolled = true
+                            val maxY = state.maxScrollYPxD(lineHeight, viewportHeight)
+                            val oldY = state.scrollYD
+                            state.setScrollYD((oldY + deltaY.toDouble()).coerceIn(0.0, maxY))
+                            if (state.scrollYD != oldY) scrolled = true
                         }
                         if (deltaX != 0f) {
                             val maxX = state.maxScrollXPx(metrics.charWidth, viewportWidth - metrics.textStartX)

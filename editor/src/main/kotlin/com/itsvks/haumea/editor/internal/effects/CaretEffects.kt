@@ -150,11 +150,11 @@ internal fun CaretRevealEffect(
                 cachedLine.visualLineOf(displayColumn)
             } else 0
 
-            val top = (rowStart + extraTopRows + subRow) * lineHeight
-            if (top < state.scrollY) {
-                state.scrollY = top
-            } else if (top + lineHeight > state.scrollY + state.viewportHeight) {
-                state.scrollY = top + lineHeight - state.viewportHeight
+            val top = (rowStart + extraTopRows + subRow).toDouble() * lineHeight.toDouble()
+            if (top < state.scrollYD) {
+                state.setScrollYD(top)
+            } else if (top + lineHeight > state.scrollYD + state.viewportHeight) {
+                state.setScrollYD(top + lineHeight - state.viewportHeight)
             }
 
             if (cachedLine != null) {
@@ -174,7 +174,7 @@ internal fun CaretRevealEffect(
                 }
 
                 val screenX = textStartX + x - state.scrollX
-                val screenY = top - state.scrollY
+                val screenY = (top - state.scrollYD).toFloat()
                 state.caretPopupAnchor = Offset(screenX, screenY)
             }
         }

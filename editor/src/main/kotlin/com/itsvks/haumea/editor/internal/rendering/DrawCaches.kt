@@ -91,13 +91,24 @@ internal class DrawCaches(
         strokeCap = Paint.Cap.ROUND
         style = Paint.Style.STROKE
     }
-    private val lineNumberStrings = ArrayList<String>(256)
+    private val lineNumberKeys = IntArray(LINE_NUMBER_CACHE_SIZE) { -1 }
+    private val lineNumberValues = arrayOfNulls<String>(LINE_NUMBER_CACHE_SIZE)
 
     fun lineNumberText(line: Int): String {
-        while (lineNumberStrings.size <= line) {
-            lineNumberStrings.add((lineNumberStrings.size + 1).toString())
+        val slot = line and LINE_NUMBER_CACHE_MASK
+        val cached = lineNumberValues[slot]
+        if (cached != null && lineNumberKeys[slot] == line) {
+            return cached
         }
-        return lineNumberStrings[line]
+        val text = (line + 1).toString()
+        lineNumberKeys[slot] = line
+        lineNumberValues[slot] = text
+        return text
+    }
+
+    private companion object {
+        const val LINE_NUMBER_CACHE_SIZE = 512
+        const val LINE_NUMBER_CACHE_MASK = LINE_NUMBER_CACHE_SIZE - 1
     }
 
     fun vectorBitmapFor(vector: ImageVector, sizePx: Int, density: Density): ImageBitmap {

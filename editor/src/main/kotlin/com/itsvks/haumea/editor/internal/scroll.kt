@@ -3,15 +3,26 @@ package com.itsvks.haumea.editor.internal
 import com.itsvks.haumea.editor.EditorState
 import kotlin.math.max
 
+internal fun EditorState.contentHeightPxD(
+    lineHeight: Float = lineHeightPx,
+    viewportHeightPx: Float = viewportHeight.toFloat(),
+): Double = visualIndex.total().toDouble() * lineHeight.toDouble() +
+    settings.extraBottomSpacePx(lineHeight, viewportHeightPx).toDouble()
+
 internal fun EditorState.contentHeightPx(
     lineHeight: Float = lineHeightPx,
     viewportHeightPx: Float = viewportHeight.toFloat(),
-): Float = visualIndex.total() * lineHeight + settings.extraBottomSpacePx(lineHeight, viewportHeightPx)
+): Float = contentHeightPxD(lineHeight, viewportHeightPx).toFloat()
+
+internal fun EditorState.maxScrollYPxD(
+    lineHeight: Float = lineHeightPx,
+    viewportHeightPx: Float = viewportHeight.toFloat(),
+): Double = (contentHeightPxD(lineHeight, viewportHeightPx) - viewportHeightPx.toDouble()).coerceAtLeast(0.0)
 
 internal fun EditorState.maxScrollYPx(
     lineHeight: Float = lineHeightPx,
     viewportHeightPx: Float = viewportHeight.toFloat(),
-): Float = (contentHeightPx(lineHeight, viewportHeightPx) - viewportHeightPx).coerceAtLeast(0f)
+): Float = maxScrollYPxD(lineHeight, viewportHeightPx).toFloat()
 
 internal fun EditorState.contentWidthPx(
     charWidth: Float = charWidthPx,
@@ -24,8 +35,8 @@ internal fun EditorState.maxScrollXPx(
 
 internal fun EditorState.clampScrollImpl() {
     if (lineHeightPx <= 0f || viewportHeight <= 0) return
-    val maxY = maxScrollYPx(lineHeightPx, viewportHeight.toFloat())
-    if (scrollY > maxY) scrollY = maxY
+    val maxY = maxScrollYPxD(lineHeightPx, viewportHeight.toFloat())
+    if (scrollYD > maxY) setScrollYD(maxY)
     if (settings.wordWrap) scrollX = 0f
 }
 
@@ -33,8 +44,8 @@ internal fun EditorState.scrollToLineImpl(line: Int) {
     val target = line.coerceIn(0, max(0, lineCount - 1))
     revealLine(target)
     val curLineH = lineHeightPx.coerceAtLeast(1f)
-    val maxY = maxScrollYPx(curLineH, viewportHeight.toFloat())
-    scrollY = (visualIndex.prefixSum(target) * curLineH).coerceIn(0f, maxY)
+    val maxY = maxScrollYPxD(curLineH, viewportHeight.toFloat())
+    setScrollYD((visualIndex.prefixSum(target).toDouble() * curLineH.toDouble()).coerceIn(0.0, maxY))
     version++
 }
 
@@ -63,17 +74,24 @@ internal fun computeThumbGeometry(
 /**
  * Maps a dragged scrollbar thumb top position back to the document scroll offset.
  */
+internal fun computeScrollFromThumbTopD(
+    thumbTop: Float,
+    viewportPx: Float,
+    contentPx: Double,
+    thumbSize: Float,
+): Double {
+    if (viewportPx <= 0f || contentPx <= viewportPx.toDouble()) return 0.0
+    val maxThumbTop = (viewportPx - thumbSize).coerceAtLeast(1f).toDouble()
+    val maxScroll = (contentPx - viewportPx.toDouble()).coerceAtLeast(0.0)
+    return (thumbTop.toDouble().coerceIn(0.0, maxThumbTop) / maxThumbTop) * maxScroll
+}
+
 internal fun computeScrollFromThumbTop(
     thumbTop: Float,
     viewportPx: Float,
     contentPx: Float,
     thumbSize: Float,
-): Float {
-    if (viewportPx <= 0f || contentPx <= viewportPx) return 0f
-    val maxThumbTop = (viewportPx - thumbSize).coerceAtLeast(1f)
-    val maxScroll = (contentPx - viewportPx).coerceAtLeast(0f)
-    return (thumbTop.coerceIn(0f, maxThumbTop) / maxThumbTop) * maxScroll
-}
+): Float = computeScrollFromThumbTopD(thumbTop, viewportPx, contentPx.toDouble(), thumbSize).toFloat()
 
 internal fun computeEdgeAutoScrollDelta(
     posPx: Float,

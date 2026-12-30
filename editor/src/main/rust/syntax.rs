@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::{ControlFlow, Range};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
@@ -671,7 +672,7 @@ fn leaf_containing_edit(tree: &Tree, start_byte: usize, end_byte: usize) -> Opti
 }
 
 pub fn parse_rope(parser: &mut Parser, rope: &Rope, compiled: &Arc<CompiledLanguage>, old_tree: Option<&Tree>) -> Option<OwnedTree> {
-    parse_rope_with_budget(parser, rope, compiled, old_tree, None)
+    parse_rope_with_options(parser, rope, compiled, old_tree, None, None)
 }
 
 pub fn parse_rope_with_budget(
@@ -681,6 +682,20 @@ pub fn parse_rope_with_budget(
     old_tree: Option<&Tree>,
     budget: Option<Duration>,
 ) -> Option<OwnedTree> {
+    parse_rope_with_options(parser, rope, compiled, old_tree, budget, None)
+}
+
+pub fn parse_rope_with_options(
+    parser: &mut Parser,
+    rope: &Rope,
+    compiled: &Arc<CompiledLanguage>,
+    old_tree: Option<&Tree>,
+    budget: Option<Duration>,
+    cancel: Option<&AtomicBool>,
+) -> Option<OwnedTree> {
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return None;
+    }
     let need_set = parser.language().is_none_or(|l| *l != compiled.language);
     if need_set {
         parser.set_language(&compiled.language).ok()?;
@@ -693,12 +708,18 @@ pub fn parse_rope_with_budget(
             rope.byte_slice(byte_offset..).chunks().next().map_or(&[] as &[u8], str::as_bytes)
         }
     };
-    let tree = if let Some(max_dur) = budget {
+    let tree = if budget.is_some() || cancel.is_some() {
         let start = Instant::now();
         let mut checks = 0u32;
         let mut progress = |_state: &tree_sitter::ParseState| {
             checks = checks.wrapping_add(1);
-            if checks.is_multiple_of(32) && start.elapsed() >= max_dur {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                return ControlFlow::Break(());
+            }
+            if let Some(max_dur) = budget
+                && checks.is_multiple_of(8)
+                && start.elapsed() >= max_dur
+            {
                 ControlFlow::Break(())
             } else {
                 ControlFlow::Continue(())
@@ -1147,6 +1168,7 @@ impl SyntaxEngine {
         }
 
         old_owned.tree.edit(&edit);
+        let edit_start = Instant::now();
 
         let single_line = edit.start_position.row == edit.old_end_position.row && edit.start_position.row == edit.new_end_position.row;
         let old_leaf = if single_line {
@@ -1156,8 +1178,10 @@ impl SyntaxEngine {
         };
 
         let Some(nt) = parse_rope_with_budget(&mut self.parser, rope, compiled, Some(&old_owned.tree), budget) else {
-            // timed out (or parser aborted): clear stale tree so caller triggers async parse.
-            self.owned_tree = None;
+            // Preserve the edited tree with a sentinel length so highlights stay gated while
+            // the async fallback can perform a fast incremental reparse instead of starting over.
+            old_owned.parsed_byte_len = usize::MAX;
+            self.owned_tree = Some(old_owned);
             return None;
         };
 
@@ -1166,9 +1190,14 @@ impl SyntaxEngine {
         // `changed_ranges()` diff, which otherwise scans all siblings at the root
         let skip_diff = old_leaf.is_some() && leaf_containing_edit(&nt.tree, edit.start_byte, edit.new_end_byte) == old_leaf;
         if !skip_diff {
-            for r in old_owned.tree.changed_ranges(&nt.tree) {
-                dirty_lo = dirty_lo.min(r.start_point.row);
-                dirty_hi = dirty_hi.max(r.end_point.row);
+            if budget.is_some_and(|max_dur| edit_start.elapsed() >= max_dur) {
+                dirty_lo = 0;
+                dirty_hi = rope.line_len();
+            } else {
+                for r in old_owned.tree.changed_ranges(&nt.tree) {
+                    dirty_lo = dirty_lo.min(r.start_point.row);
+                    dirty_hi = dirty_hi.max(r.end_point.row);
+                }
             }
         }
         self.owned_tree = Some(nt);
@@ -1223,15 +1252,22 @@ impl SyntaxEngine {
         for edit in edits {
             old_owned.tree.edit(edit);
         }
+        let edit_start = Instant::now();
 
         let Some(nt) = parse_rope_with_budget(&mut self.parser, rope, compiled, Some(&old_owned.tree), budget) else {
-            self.owned_tree = None;
+            old_owned.parsed_byte_len = usize::MAX;
+            self.owned_tree = Some(old_owned);
             return None;
         };
 
-        for r in old_owned.tree.changed_ranges(&nt.tree) {
-            dirty_lo = dirty_lo.min(r.start_point.row);
-            dirty_hi = dirty_hi.max(r.end_point.row);
+        if budget.is_some_and(|max_dur| edit_start.elapsed() >= max_dur) {
+            dirty_lo = 0;
+            dirty_hi = rope.line_len();
+        } else {
+            for r in old_owned.tree.changed_ranges(&nt.tree) {
+                dirty_lo = dirty_lo.min(r.start_point.row);
+                dirty_hi = dirty_hi.max(r.end_point.row);
+            }
         }
         self.owned_tree = Some(nt);
         Some(LineRange {
@@ -1265,6 +1301,11 @@ impl SyntaxEngine {
             rope.byte_len()
         };
         if range_start_byte >= range_end_byte {
+            return Vec::new();
+        }
+        // Guard against pathological single-line minified files (e.g. multi-MB JSON on 1 line).
+        const MAX_HIGHLIGHT_RANGE_BYTES: usize = 256 * 1024;
+        if range_end_byte - range_start_byte > MAX_HIGHLIGHT_RANGE_BYTES {
             return Vec::new();
         }
 
@@ -1436,6 +1477,9 @@ impl SyntaxEngine {
         let Some(ref owned) = self.owned_tree else {
             return Vec::new();
         };
+        if matches!(owned.compiled.id.as_str(), "json" | "plaintext") {
+            return Vec::new();
+        }
         let rope_len = rope.byte_len();
         if owned.parsed_byte_len != rope_len {
             return Vec::new();
@@ -1521,29 +1565,35 @@ impl SyntaxEngine {
         if owned.parsed_byte_len != rope_len {
             return Vec::new();
         }
-        let mut raw_ranges: Vec<(usize, usize, FoldKind)> = Vec::with_capacity(128);
-        let mut stack: Vec<Node> = Vec::with_capacity(128);
-        stack.push(owned.tree.root_node());
-        let mut child_buf: Vec<Node> = Vec::with_capacity(32);
-        let mut cursor = owned.tree.walk();
+        folding_ranges_for_tree(rope, &owned.tree)
+    }
+}
 
-        while let Some(node) = stack.pop() {
-            let s_row = node.start_position().row;
-            let raw_e_row = node.end_position().row;
-            let e_row = if node.end_position().column == 0 && raw_e_row > s_row {
-                raw_e_row - 1
-            } else {
-                raw_e_row
-            };
-            let kind = node.kind();
+pub fn folding_ranges_for_tree(rope: &Rope, tree: &Tree) -> Vec<FoldRange> {
+    let rope_len = rope.byte_len();
+    let mut raw_ranges: Vec<(usize, usize, FoldKind)> = Vec::with_capacity(128);
+    let mut stack: Vec<Node> = Vec::with_capacity(128);
+    stack.push(tree.root_node());
+    let mut child_buf: Vec<Node> = Vec::with_capacity(32);
+    let mut cursor = tree.walk();
 
-            if e_row > s_row && node.is_named() && !node.is_error() {
-                if is_comment_kind(kind) {
-                    raw_ranges.push((s_row, e_row, FoldKind::Comment));
-                } else if is_foldable_kind(kind) || has_delimited_pair(rope, rope_len, node) {
-                    raw_ranges.push((s_row, e_row, FoldKind::Region));
-                }
+    while let Some(node) = stack.pop() {
+        let s_row = node.start_position().row;
+        let raw_e_row = node.end_position().row;
+        let e_row = if node.end_position().column == 0 && raw_e_row > s_row {
+            raw_e_row - 1
+        } else {
+            raw_e_row
+        };
+        let kind = node.kind();
+
+        if e_row > s_row && node.is_named() && !node.is_error() {
+            if is_comment_kind(kind) {
+                raw_ranges.push((s_row, e_row, FoldKind::Comment));
+            } else if is_foldable_kind(kind) || has_delimited_pair(rope, rope_len, node) {
+                raw_ranges.push((s_row, e_row, FoldKind::Region));
             }
+        }
 
             // walk children in order to detect consecutive import and comment runs
             let mut import_run: Option<(usize, usize)> = None;
@@ -1649,8 +1699,7 @@ impl SyntaxEngine {
                 kind,
             });
         }
-        out
-    }
+    out
 }
 
 #[inline]
@@ -1720,6 +1769,9 @@ fn is_foldable_kind(kind: &str) -> bool {
 
 #[inline]
 fn has_delimited_pair(rope: &Rope, rope_len: usize, node: Node) -> bool {
+    if node.child_count() < 2 {
+        return false;
+    }
     let start = node.start_byte();
     let end = node.end_byte();
     if end <= start + 1 || end > rope_len {

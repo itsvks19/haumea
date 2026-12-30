@@ -12,7 +12,19 @@ internal object SyntaxEngine {
     external fun hasGrammar(ptr: Long): Boolean
 
     @JvmStatic
+    external fun createCancelToken(): Long
+
+    @JvmStatic
+    external fun cancelToken(tokenPtr: Long)
+
+    @JvmStatic
+    external fun freeCancelToken(tokenPtr: Long)
+
+    @JvmStatic
     external fun parseSnapshot(snapPtr: Long, langId: String): Long
+
+    @JvmStatic
+    external fun parseSnapshotCancellable(snapPtr: Long, langId: String, cancelToken: Long): Long
 
     @JvmStatic
     external fun attachTree(ptr: Long, treePtr: Long)
@@ -25,6 +37,12 @@ internal object SyntaxEngine {
 
     @JvmStatic
     external fun foldingRanges(ptr: Long): IntArray
+
+    @JvmStatic
+    external fun foldingRangesForTree(snapPtr: Long, treePtr: Long): IntArray
+
+    @JvmStatic
+    external fun foldingRangesSnapshot(snapPtr: Long): IntArray
 
     /**
      * Packed `(startUtf16 << 32) | (endUtf16 & 0xFFFFFFFF)` or `-1L` when none exists.

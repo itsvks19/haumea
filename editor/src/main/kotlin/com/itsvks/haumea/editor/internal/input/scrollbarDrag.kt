@@ -6,8 +6,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import com.itsvks.haumea.editor.EditorState
 import com.itsvks.haumea.editor.internal.computeScrollFromThumbTop
+import com.itsvks.haumea.editor.internal.computeScrollFromThumbTopD
 import com.itsvks.haumea.editor.internal.computeThumbGeometry
-import com.itsvks.haumea.editor.internal.contentHeightPx
+import com.itsvks.haumea.editor.internal.contentHeightPxD
 import com.itsvks.haumea.editor.internal.contentWidthPx
 import com.itsvks.haumea.editor.internal.rendering.EditorMetrics
 import com.itsvks.haumea.event.ScrollChanged
@@ -86,7 +87,8 @@ internal fun Modifier.editorVerticalScrollbarDrag(
                 return@awaitEachGesture
             }
 
-            val contentHeight = state.contentHeightPx(metrics.lineHeight, viewportHeight)
+            val contentHeightD = state.contentHeightPxD(metrics.lineHeight, viewportHeight)
+            val contentHeight = contentHeightD.toFloat()
             val hasOverviewTicks = state.allDiagnostics().isNotEmpty() ||
                     state.searchState.matches.isNotEmpty() ||
                     state.vcsHunks.isNotEmpty()
@@ -136,10 +138,10 @@ internal fun Modifier.editorVerticalScrollbarDrag(
 
             fun scrubTo(yPos: Float) {
                 val targetTop = yPos - grabOffset
-                state.scrollY = computeScrollFromThumbTop(targetTop, viewportHeight, contentHeight, thumbSize)
+                state.setScrollYD(computeScrollFromThumbTopD(targetTop, viewportHeight, contentHeightD, thumbSize))
                 onScrollTick()
                 if (state.hasEventListeners) {
-                    val row = (state.scrollY / metrics.lineHeight.coerceAtLeast(1f)).toInt().coerceAtLeast(0)
+                    val row = (state.scrollYD / metrics.lineHeight.coerceAtLeast(1f).toDouble()).toInt().coerceAtLeast(0)
                     state.emit(ScrollChanged(state.scrollX, state.scrollY, state.visualIndex.findLineAtRow(row)))
                 }
             }

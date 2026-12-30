@@ -1,10 +1,12 @@
-use super::{JniResult, byte_of, doc, i32_slice_to_java, require_doc, require_ptr, require_rope_snapshot};
-use crate::syntax::{self, OwnedTree, get_language, parse_rope};
+use super::{JniResult, RopeSnapshot, byte_of, doc, i32_slice_to_java, require_doc, require_ptr, require_rope_snapshot};
+use crate::syntax::{self, OwnedTree, get_language, parse_rope_with_options};
 use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jint, jintArray, jlong, jstring};
 use jni::{EnvUnowned, NativeMethod, jni_sig_jstr, jni_str};
 use std::ffi::c_void;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tree_sitter::Parser;
 
 #[unsafe(export_name = "Java_com_itsvks_haumea_native_SyntaxEngine_setLanguage")]
@@ -34,26 +36,111 @@ extern "system" fn syntax_has_grammar_critical(ptr: jlong) -> jboolean {
     unsafe { doc(ptr) }.syntax.has_native_grammar()
 }
 
+#[unsafe(export_name = "Java_com_itsvks_haumea_native_SyntaxEngine_createCancelToken")]
+pub extern "system" fn create_cancel_token_kt<'local>(_env: EnvUnowned<'local>, _class: JClass<'local>) -> jlong {
+    Box::into_raw(Box::new(Arc::new(AtomicBool::new(false)))) as jlong
+}
+
+#[unsafe(export_name = "Java_com_itsvks_haumea_native_SyntaxEngine_cancelToken")]
+pub extern "system" fn cancel_token_kt<'local>(_env: EnvUnowned<'local>, _class: JClass<'local>, token_ptr: jlong) {
+    if token_ptr != 0 {
+        let flag = unsafe { &*(token_ptr as *const Arc<AtomicBool>) };
+        flag.store(true, Ordering::Release);
+    }
+}
+
+#[unsafe(export_name = "Java_com_itsvks_haumea_native_SyntaxEngine_freeCancelToken")]
+pub extern "system" fn free_cancel_token_kt<'local>(_env: EnvUnowned<'local>, _class: JClass<'local>, token_ptr: jlong) {
+    if token_ptr != 0 {
+        drop(unsafe { Box::from_raw(token_ptr as *mut Arc<AtomicBool>) });
+    }
+}
+
 /// Runs Tree-sitter parsing off the main thread against a cloned Rope snapshot.
-/// Returns a raw `*mut OwnedTree` (0 if no grammar or failed).
+/// Returns a raw `*mut OwnedTree` (0 if no grammar, cancelled, or failed).
 #[unsafe(export_name = "Java_com_itsvks_haumea_native_SyntaxEngine_parseSnapshot")]
 pub extern "system" fn parse_snapshot_kt<'local>(
-    mut env: EnvUnowned<'local>,
+    env: EnvUnowned<'local>,
     _class: JClass<'local>,
     snap_ptr: jlong,
     lang_id: JString<'local>,
 ) -> jlong {
+    parse_snapshot_cancellable_kt(env, _class, snap_ptr, lang_id, 0)
+}
+
+/// Cancellable incremental variant of `parseSnapshot`. Reuses `snap.tree` as `old_tree` when
+/// its language/query matches, and aborts promptly when `cancel_token` is triggered.
+#[unsafe(export_name = "Java_com_itsvks_haumea_native_SyntaxEngine_parseSnapshotCancellable")]
+pub extern "system" fn parse_snapshot_cancellable_kt<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    snap_ptr: jlong,
+    lang_id: JString<'local>,
+    cancel_token: jlong,
+) -> jlong {
     env.with_env(|env| -> JniResult<jlong> {
-        let r = unsafe { require_rope_snapshot(env, snap_ptr)? };
+        let snap_ptr = require_ptr(env, snap_ptr, "BufferSnapshot")?;
+        let snap = unsafe { &*(snap_ptr as *const RopeSnapshot) };
         let lang = lang_id.try_to_string(env)?;
         let Some(compiled) = get_language(&lang) else {
             return Ok(0);
         };
+        let cancel_flag = if cancel_token != 0 {
+            Some(unsafe { &*(cancel_token as *const Arc<AtomicBool>) }.as_ref())
+        } else {
+            None
+        };
+        let old_tree = snap
+            .tree
+            .as_ref()
+            .filter(|t| Arc::ptr_eq(&t.compiled, &compiled))
+            .map(|t| &t.tree);
         let mut parser = Parser::new();
-        let Some(owned) = parse_rope(&mut parser, r, &compiled, None) else {
+        let Some(owned) = parse_rope_with_options(&mut parser, &snap.rope, &compiled, old_tree, None, cancel_flag) else {
             return Ok(0);
         };
         Ok(Box::into_raw(Box::new(owned)) as jlong)
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(export_name = "Java_com_itsvks_haumea_native_SyntaxEngine_foldingRangesForTree")]
+pub extern "system" fn folding_ranges_for_tree_kt<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    snap_ptr: jlong,
+    tree_ptr: jlong,
+) -> jintArray {
+    env.with_env(|env| -> JniResult<jintArray> {
+        let r = unsafe { require_rope_snapshot(env, snap_ptr)? };
+        let tree_ptr = require_ptr(env, tree_ptr, "SyntaxTree")?;
+        let owned = unsafe { &*(tree_ptr as *const OwnedTree) };
+        if owned.parsed_byte_len != r.byte_len() {
+            return i32_slice_to_java(env, &[]);
+        }
+        let folds = syntax::folding_ranges_for_tree(r, &owned.tree);
+        i32_slice_to_java(env, syntax::fold_ranges_as_i32(&folds))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(export_name = "Java_com_itsvks_haumea_native_SyntaxEngine_foldingRangesSnapshot")]
+pub extern "system" fn folding_ranges_snapshot_kt<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    snap_ptr: jlong,
+) -> jintArray {
+    env.with_env(|env| -> JniResult<jintArray> {
+        let snap_ptr = require_ptr(env, snap_ptr, "BufferSnapshot")?;
+        let snap = unsafe { &*(snap_ptr as *const RopeSnapshot) };
+        let Some(ref owned) = snap.tree else {
+            return i32_slice_to_java(env, &[]);
+        };
+        if owned.parsed_byte_len != snap.rope.byte_len() {
+            return i32_slice_to_java(env, &[]);
+        }
+        let folds = syntax::folding_ranges_for_tree(&snap.rope, &owned.tree);
+        i32_slice_to_java(env, syntax::fold_ranges_as_i32(&folds))
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }

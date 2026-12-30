@@ -371,8 +371,9 @@ internal fun EditorState.installLoadedDoc(newBuffer: Buffer) {
         return
     }
     val oldLen = length
-    parseJob?.cancel()
-    parseJob = null
+    cancelActiveParse()
+    foldJob?.cancel()
+    foldJob = null
     clearUndo()
     val old = buffer
     buffer = newBuffer
@@ -386,7 +387,7 @@ internal fun EditorState.installLoadedDoc(newBuffer: Buffer) {
     cursor = 0
     anchor = 0
     scrollX = 0f
-    scrollY = 0f
+    setScrollYD(0.0)
     composingStart = -1
     composingEnd = -1
     revision++

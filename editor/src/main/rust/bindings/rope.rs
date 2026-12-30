@@ -301,6 +301,7 @@ pub extern "system" fn replace_kt<'local>(
     env.with_env(|env| -> JniResult<jlong> {
         let d = unsafe { require_doc(env, ptr)? };
         let s = text.try_to_string(env)?;
+        let old_byte_len = d.rope.byte_len();
         let b0 = byte_of(&d.rope, start);
         let b1 = byte_of(&d.rope, end).max(b0);
 
@@ -318,7 +319,23 @@ pub extern "system" fn replace_kt<'local>(
         }
 
         if !parse_now {
-            d.syntax.owned_tree = None;
+            let is_full_replace = b0 == 0 && b1 == old_byte_len;
+            if is_full_replace {
+                d.syntax.owned_tree = None;
+            } else if let Some(ref mut old) = d.syntax.owned_tree {
+                // Keep the edited CST so background async parsing runs incrementally
+                // instead of falling back to a multi-second full parse.
+                let new_end_pt = point_at_byte(&d.rope, new_end_byte);
+                old.tree.edit(&InputEdit {
+                    start_byte: b0,
+                    old_end_byte: b1,
+                    new_end_byte,
+                    start_position: start_pt,
+                    old_end_position: old_end_pt,
+                    new_end_position: new_end_pt,
+                });
+                old.parsed_byte_len = usize::MAX;
+            }
             return Ok(-1);
         }
         if d.syntax.owned_tree.is_none() && d.rope.byte_len() > 65_536 {

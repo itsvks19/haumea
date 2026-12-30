@@ -208,7 +208,10 @@ internal fun EditorState.replaceImpl(
 
     val isFullReplace = s == 0 && e == oldLength
     val parseLimit = if (isFullReplace) EditorState.SYNC_PARSE_LIMIT else EditorState.SYNC_EDIT_THRESHOLD
-    val parseNow = hasGrammar && (if (isFullReplace) text.length else (e - s + text.length)) <= parseLimit
+    val editSize = if (isFullReplace) text.length else (e - s + text.length)
+    val parseNow = hasGrammar &&
+        editSize <= parseLimit &&
+        (isFullReplace || oldLength <= EditorState.SYNC_EDIT_DOC_LIMIT)
     textVersion++
     val dirty = buffer.replace(s, e, text, parseNow)
     val newCount = buffer.lineCount

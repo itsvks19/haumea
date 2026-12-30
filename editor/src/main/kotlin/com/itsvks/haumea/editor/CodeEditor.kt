@@ -61,7 +61,7 @@ import com.itsvks.haumea.editor.internal.input.editorSemantics
 import com.itsvks.haumea.editor.internal.input.editorTapAndLongPress
 import com.itsvks.haumea.editor.internal.input.editorVerticalScrollbarDrag
 import com.itsvks.haumea.editor.internal.maxScrollXPx
-import com.itsvks.haumea.editor.internal.maxScrollYPx
+import com.itsvks.haumea.editor.internal.maxScrollYPxD
 import com.itsvks.haumea.editor.internal.overlay.PopupOverlays
 import com.itsvks.haumea.editor.internal.overlay.rememberMagnifier
 import com.itsvks.haumea.editor.internal.rendering.CaretMotion
@@ -200,14 +200,15 @@ fun CodeEditor(
     CaretMotionEffect(state, cursorOptions, metrics, measurer, focused, caretMotion)
 
     val vScroll = rememberScrollableState { d ->
-        val maxY = state.maxScrollYPx(metrics.lineHeight, state.viewportHeight.toFloat())
-        val old = state.scrollY
-        state.scrollY = (old + d).coerceIn(0f, maxY)
-        val consumed = state.scrollY - old
+        val maxY = state.maxScrollYPxD(metrics.lineHeight, state.viewportHeight.toFloat())
+        val old = state.scrollYD
+        val next = (old + d.toDouble()).coerceIn(0.0, maxY)
+        state.setScrollYD(next)
+        val consumed = (next - old).toFloat()
         if (consumed != 0f) {
             scrollbarActiveTick++
             if (state.hasEventListeners) {
-                val row = (state.scrollY / metrics.lineHeight.coerceAtLeast(1f)).toInt().coerceAtLeast(0)
+                val row = (next / metrics.lineHeight.coerceAtLeast(1f).toDouble()).toInt().coerceAtLeast(0)
                 state.emit(ScrollChanged(state.scrollX, state.scrollY, state.visualIndex.findLineAtRow(row)))
             }
         }
@@ -358,8 +359,10 @@ fun CodeEditor(
             val [scrollY0, scrollX] = resolveFrameViewport(state, metrics, pinchState, zoom, size.height)
 
             val totalRows = state.visualIndex.total().coerceAtLeast(1)
-            val firstRow = (scrollY0 / lineHeight).toInt().coerceIn(0, totalRows - 1)
-            val lastRow = ((scrollY0 + size.height) / lineHeight).toInt().coerceIn(firstRow, totalRows - 1)
+            val scrollY0D = if (zoom != 1f) scrollY0.toDouble() else state.scrollYD
+            val lineHeightD = lineHeight.toDouble()
+            val firstRow = (scrollY0D / lineHeightD).toInt().coerceIn(0, totalRows - 1)
+            val lastRow = ((scrollY0D + size.height.toDouble()) / lineHeightD).toInt().coerceIn(firstRow, totalRows - 1)
             val firstLine = state.visualIndex.findLineAtRow(firstRow)
             val lastLine = state.visualIndex.findLineAtRow(lastRow)
 

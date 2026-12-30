@@ -55,9 +55,11 @@ internal fun DrawScope.drawEditorLines(
     val matchCloseLine = state.matchBracketCloseLine
     val matchCloseColumn = state.matchBracketCloseColumn
 
+    val scrollYD = if (zoom == 1f) state.scrollYD else scrollY.toDouble()
+    val lineHeightD = lineHeight.toDouble()
     val totalRows = state.visualIndex.total().coerceAtLeast(1)
-    val firstRow = (scrollY / lineHeight).toInt().coerceIn(0, totalRows - 1)
-    val lastRow = ((scrollY + size.height) / lineHeight).toInt().coerceIn(firstRow, totalRows - 1)
+    val firstRow = (scrollYD / lineHeightD).toInt().coerceIn(0, totalRows - 1)
+    val lastRow = ((scrollYD + size.height.toDouble()) / lineHeightD).toInt().coerceIn(firstRow, totalRows - 1)
     val startLine = state.visualIndex.findLineAtRow(firstRow)
     val endLine = state.visualIndex.findLineAtRow(lastRow)
     var currentVisualRow = state.visualIndex.prefixSum(startLine)
@@ -120,7 +122,7 @@ internal fun DrawScope.drawEditorLines(
         while (lineIndex in 0..endLine) {
             val cachedLine = state.cachedLine(lineIndex)
             val visualHeight = state.visualIndex.heightOf(lineIndex)
-            val rowY = currentVisualRow * lineHeight - scrollY
+            val rowY = (currentVisualRow.toDouble() * lineHeightD - scrollYD).toFloat()
             val vcsRows = state.vcsInlineExtraLineCount(lineIndex)
             val lensRows = state.codeLensExtraLineCount(lineIndex)
             val belowDiagRows = state.belowDiagLineCount(lineIndex)

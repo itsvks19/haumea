@@ -23,8 +23,8 @@ internal fun EditorState.goToPositionImpl(
 
     if (centerVertically && viewportHeight > 0f) {
         val curLineH = lineHeightPx.coerceAtLeast(1f)
-        val maxY = maxScrollYPx(curLineH, viewportHeight.toFloat())
-        scrollY = (visualIndex.prefixSum(zeroLine) * curLineH - viewportHeight * 0.33f).coerceIn(0f, maxY)
+        val maxY = maxScrollYPxD(curLineH, viewportHeight.toFloat())
+        setScrollYD((visualIndex.prefixSum(zeroLine).toDouble() * curLineH.toDouble() - viewportHeight * 0.33).coerceIn(0.0, maxY))
         version++
     } else {
         scrollToLine(zeroLine)

@@ -29,11 +29,6 @@ class BaselineVcsDiffProvider(
     private val lock = Any()
     private var baselineBuffer = Buffer(baselineText, parseNow = false)
     private var closed = false
-    private val baselineLines: List<String> = if (baselineText.isEmpty()) {
-        emptyList()
-    } else {
-        baselineText.split('\n').map { it.removeSuffix("\r") }
-    }
 
     override suspend fun computeDiff(documentText: String): List<ChangeHunk> {
         val doc = Buffer(documentText, parseNow = false)
@@ -57,7 +52,19 @@ class BaselineVcsDiffProvider(
                 ignoreWhitespace = ignoreWhitespace,
                 includeInline = false,
             )
-            unpackVcsHunks(flat, baselineLines)
+            synchronized(lock) {
+                val baseLines = if (closed || !baselineBuffer.isValid) null else baselineBuffer
+                unpackVcsHunks(flat) { oldStart, oldEnd ->
+                    if (baseLines == null) {
+                        ""
+                    } else {
+                        val total = baseLines.lineCount
+                        val s = oldStart.coerceIn(0, total)
+                        val e = oldEnd.coerceIn(s, total)
+                        if (e <= s) "" else baseLines.lines(s, e).joinToString("\n") { it.removeSuffix("\r") }
+                    }
+                }
+            }
         } finally {
             baseSnap.free()
         }
@@ -76,7 +83,17 @@ class BaselineVcsDiffProvider(
     }
 
     companion object {
-        internal fun unpackVcsHunks(flat: IntArray, baselineLines: List<String>): List<ChangeHunk> {
+        internal fun unpackVcsHunks(flat: IntArray, baselineLines: List<String>): List<ChangeHunk> =
+            unpackVcsHunks(flat) { oldStart, oldEnd ->
+                val safeStart = oldStart.coerceIn(0, baselineLines.size)
+                val safeEnd = oldEnd.coerceIn(safeStart, baselineLines.size)
+                baselineLines.subList(safeStart, safeEnd).joinToString("\n")
+            }
+
+        internal fun unpackVcsHunks(
+            flat: IntArray,
+            readOriginal: (oldStart: Int, oldEnd: Int) -> String,
+        ): List<ChangeHunk> {
             if (flat.size < 2) return emptyList()
             val opCount = flat[0].coerceAtLeast(0)
             val opsStart = 2
@@ -98,9 +115,7 @@ class BaselineVcsDiffProvider(
                 val origText = if (kind == ChangeKind.Added || oldEnd <= oldStart) {
                     ""
                 } else {
-                    val safeStart = oldStart.coerceIn(0, baselineLines.size)
-                    val safeEnd = oldEnd.coerceIn(safeStart, baselineLines.size)
-                    baselineLines.subList(safeStart, safeEnd).joinToString("\n")
+                    readOriginal(oldStart, oldEnd)
                 }
                 out.add(
                     ChangeHunk(

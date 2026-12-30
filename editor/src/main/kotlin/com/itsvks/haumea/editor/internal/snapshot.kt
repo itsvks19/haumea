@@ -124,8 +124,9 @@ internal fun EditorState.restoreSessionSnapshotImpl(
     }
     if (snapshot.text != null) {
         val oldLen = length
-        parseJob?.cancel()
-        parseJob = null
+        cancelActiveParse()
+        foldJob?.cancel()
+        foldJob = null
         val newBuf = Buffer(
             text = snapshot.text,
             language = targetLang,
@@ -168,7 +169,7 @@ internal fun EditorState.restoreSessionSnapshotImpl(
 
     collapsedStarts.clear()
     for (ln in snapshot.collapsedFoldLines) {
-        if (ln in 0 until lineCount && foldMap.get(ln) != null) {
+        if (ln in 0 until lineCount && foldRangeAt(ln) != null) {
             collapsedStarts.add(ln)
         }
     }
@@ -184,7 +185,7 @@ internal fun EditorState.restoreSessionSnapshotImpl(
         )
     }
     scrollX = snapshot.scrollX.coerceAtLeast(0f)
-    scrollY = snapshot.scrollY.coerceAtLeast(0f)
+    setScrollYD(snapshot.scrollY.toDouble().coerceAtLeast(0.0))
     clampScroll()
     version++
     touchCaret()
