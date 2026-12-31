@@ -74,7 +74,7 @@ mavenPublishing {
     publishToMavenCentral()
     signAllPublications()
 
-    coordinates("io.github.itsvks19", "haumea", "0.1.0")
+    coordinates("io.github.itsvks19", "haumea", "0.1.1")
 
     pom {
         name.set("Haumea")
