@@ -224,7 +224,7 @@ internal fun DrawScope.drawEditorStickyLines(
 
                 drawIntoCanvas { canvas ->
                     canvas.nativeCanvas.drawText(
-                        caches.lineNumberText(stickyLine),
+                        formatGutterLineNumber(state, caches, stickyLine),
                         numberX,
                         stickyY + baseline,
                         metrics.gutterNumberPaint,

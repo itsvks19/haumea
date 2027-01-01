@@ -70,6 +70,7 @@ data class EditorSettings(
     val inlineDiagnostics: InlineDiagnosticsOptions = InlineDiagnosticsOptions(),
 
     val cursorOptions: CursorOptions = CursorOptions(),
+    val vim: VimOptions = VimOptions(),
     val pinchZoomEnabled: Boolean = true,
     val linkClickMode: LinkClickMode = LinkClickMode.LongPress,
     val hoverDwellMillis: Long = 450L,

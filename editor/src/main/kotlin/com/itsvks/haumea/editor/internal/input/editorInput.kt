@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.PlatformTextInputModifierNode
 import androidx.compose.ui.platform.establishTextInputSession
 import com.itsvks.haumea.editor.EditorState
+import com.itsvks.haumea.editor.vim.VimMode
+import com.itsvks.haumea.editor.vim.toVimKey
 import com.itsvks.haumea.event.KeyPressed
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -147,16 +149,28 @@ internal class EditorInputConnection(
         if (state.keyInterceptors.isNotEmpty() && state.dispatchCommitTextInterceptors(value)) {
             return true
         }
+        if (state.isVimEnabled) {
+            if (state.vimEngine.handleCommitText(value)) return true
+        }
         state.imeCommit(value, newCursorPosition, composing = false)
         return true
     }
 
     override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
-        state.imeCommit(text.toString(), newCursorPosition, composing = true)
+        val value = text.toString()
+        if (state.isVimEnabled && state.vimEngine.mode != VimMode.Insert) {
+            if (value.isNotEmpty()) state.vimEngine.handleCommitText(value)
+            state.imeFinishComposing()
+            return true
+        }
+        state.imeCommit(value, newCursorPosition, composing = true)
         return true
     }
 
     override fun setComposingRegion(start: Int, end: Int): Boolean {
+        if (state.isVimEnabled && state.vimEngine.mode != VimMode.Insert) {
+            return true
+        }
         state.imeSetComposingRegion(start, end)
         return true
     }
@@ -167,7 +181,12 @@ internal class EditorInputConnection(
     }
 
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-        state.imeDeleteSurrounding(beforeLength.coerceAtLeast(0), afterLength.coerceAtLeast(0))
+        val before = beforeLength.coerceAtLeast(0)
+        val after = afterLength.coerceAtLeast(0)
+        if (state.isVimEnabled) {
+            if (state.vimEngine.handleDeleteSurrounding(before, after)) return true
+        }
+        state.imeDeleteSurrounding(before, after)
         return true
     }
 
@@ -238,6 +257,9 @@ internal class EditorInputConnection(
     override fun getCursorCapsMode(reqModes: Int) = 0
 
     override fun performEditorAction(editorAction: Int): Boolean {
+        if (state.isVimEnabled) {
+            if (state.vimEngine.handleEditorAction()) return true
+        }
         if (state.completions.isNotEmpty()) {
             state.acceptCompletion()
         } else {
@@ -251,6 +273,11 @@ internal class EditorInputConnection(
             return true
         }
         if (event.action != KeyEvent.ACTION_DOWN) return true
+
+        if (state.isVimEnabled) {
+            val vimKey = event.toVimKey()
+            if (vimKey != null && state.vimEngine.handleKey(vimKey)) return true
+        }
 
         val shift = event.isShiftPressed
         val ctrl = event.isCtrlPressed

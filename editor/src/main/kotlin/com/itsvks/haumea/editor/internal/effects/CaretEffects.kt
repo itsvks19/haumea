@@ -259,7 +259,14 @@ internal fun CaretMotionEffect(
         // Metric changes snap to the new scale instead of sliding diagonally
         motion.initialized = false
 
-        snapshotFlow { Triple(state.cursor, state.textVersion, state.foldVersion) }
+        snapshotFlow {
+            val activeCursor = if (state.isVimEnabled && state.vimVisualCaretOffset >= 0) {
+                state.vimVisualCaretOffset
+            } else {
+                state.cursor
+            }
+            Triple(activeCursor, state.textVersion, state.foldVersion)
+        }
             .collectLatest { [rawCursor, textVersion, _] ->
                 val safeOffset = rawCursor.coerceIn(0, state.length)
                 val caretLine = state.buffer.lineOf(safeOffset)

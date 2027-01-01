@@ -3,6 +3,7 @@ package com.itsvks.haumea.event
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import com.itsvks.haumea.editor.vcs.ChangeHunk
+import com.itsvks.haumea.editor.vim.VimMode
 import com.itsvks.haumea.language.CodeAction
 import com.itsvks.haumea.language.CodeLens
 import com.itsvks.haumea.language.DocumentColor
@@ -171,3 +172,9 @@ data class ChangeHunkStaged(val hunk: ChangeHunk) : Event
 
 @Immutable
 data class OpenChangeDiff(val hunk: ChangeHunk) : Event
+
+@Immutable
+data class VimModeChanged(val mode: VimMode) : Event
+
+@Immutable
+data class VimCommand(val command: String) : Event

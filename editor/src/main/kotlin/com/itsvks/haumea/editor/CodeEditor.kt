@@ -1,5 +1,7 @@
 package com.itsvks.haumea.editor
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
@@ -22,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
@@ -63,7 +66,9 @@ import com.itsvks.haumea.editor.internal.input.editorVerticalScrollbarDrag
 import com.itsvks.haumea.editor.internal.maxScrollXPx
 import com.itsvks.haumea.editor.internal.maxScrollYPxD
 import com.itsvks.haumea.editor.internal.overlay.PopupOverlays
+import com.itsvks.haumea.editor.internal.overlay.VimCommandBar
 import com.itsvks.haumea.editor.internal.overlay.rememberMagnifier
+import com.itsvks.haumea.editor.vim.VimMode
 import com.itsvks.haumea.editor.internal.rendering.CaretMotion
 import com.itsvks.haumea.editor.internal.rendering.MinimapCache
 import com.itsvks.haumea.editor.internal.rendering.OVERSCAN_LINES
@@ -140,6 +145,38 @@ fun CodeEditor(
     val measurer = rememberTextMeasurer()
     val focus = remember { FocusRequester() }
 
+    val vimEnabled = state.settings.vim.enabled
+    val vimCursorShapes = state.settings.vim.cursorShapes
+    val vimState = state.vimState
+    val effectiveCursorOptions = remember(cursorOptions, vimEnabled, vimCursorShapes, vimState.mode) {
+        if (!vimEnabled) {
+            cursorOptions
+        } else {
+            val targetStyle = when (vimState.mode) {
+                VimMode.Insert -> vimCursorShapes.insert ?: cursorOptions.style
+                VimMode.Replace -> vimCursorShapes.replace
+                VimMode.Visual, VimMode.VisualLine -> vimCursorShapes.visual
+                VimMode.Command, VimMode.SearchForward, VimMode.SearchBackward -> vimCursorShapes.command
+                VimMode.Normal -> vimCursorShapes.normal
+            }
+            if (targetStyle == cursorOptions.style) cursorOptions else cursorOptions.copy(style = targetStyle)
+        }
+    }
+
+    DisposableEffect(state, view) {
+        val cm = view.context.getSystemService(ClipboardManager::class.java)
+        state.vimHost.clipboardReader = {
+            cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(view.context)?.toString()
+        }
+        state.vimHost.clipboardWriter = { text ->
+            cm?.setPrimaryClip(ClipData.newPlainText("haumea", text))
+        }
+        onDispose {
+            state.vimHost.clipboardReader = null
+            state.vimHost.clipboardWriter = null
+        }
+    }
+
     val windowOrigin = remember { WindowOrigin() }
     val magnifier = rememberMagnifier(view, density, showMagnifier)
 
@@ -188,16 +225,16 @@ fun CodeEditor(
     var draggingHScrollbar by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val scrollbarAlpha = remember { Animatable(0f) }
-    val caretAlpha = remember { Animatable(if (cursorOptions.showWhenUnfocused) 0.35f else 0f) }
+    val caretAlpha = remember { Animatable(if (effectiveCursorOptions.showWhenUnfocused) 0.35f else 0f) }
     val caretMotion = remember { CaretMotion() }
     val stickyClipTop = remember { StickyClipTop() }
     val vFlingBehavior = ScrollableDefaults.flingBehavior()
     val hFlingBehavior = ScrollableDefaults.flingBehavior()
 
     ScrollbarFadeEffect(scrollbarActiveTick, draggingScrollbar || draggingHScrollbar, scrollbarAlpha)
-    CaretBlinkEffect(focused, state, cursorOptions, caretAlpha)
+    CaretBlinkEffect(focused, state, effectiveCursorOptions, caretAlpha)
     CaretRevealEffect(state, measurer, metrics.style)
-    CaretMotionEffect(state, cursorOptions, metrics, measurer, focused, caretMotion)
+    CaretMotionEffect(state, effectiveCursorOptions, metrics, measurer, focused, caretMotion)
 
     val vScroll = rememberScrollableState { d ->
         val maxY = state.maxScrollYPxD(metrics.lineHeight, state.viewportHeight.toFloat())
@@ -475,7 +512,7 @@ fun CodeEditor(
                 colors = colors,
                 metrics = metrics,
                 measurer = measurer,
-                cursorOptions = cursorOptions,
+                cursorOptions = effectiveCursorOptions,
                 pinchState = pinchState,
                 stickyClipTop = stickyClipTop,
                 focused = focused,
@@ -491,5 +528,14 @@ fun CodeEditor(
             popups = popups,
             showDocsInTextMenu = showDocsInTextMenu,
         )
+
+        if (vimEnabled && state.settings.vim.showCommandBar && vimState.mode.isCommandLine) {
+            VimCommandBar(
+                vimState = vimState,
+                colors = colors,
+                fontFamily = fontFamily,
+                modifier = Modifier.align(Alignment.BottomStart),
+            )
+        }
     }
 }

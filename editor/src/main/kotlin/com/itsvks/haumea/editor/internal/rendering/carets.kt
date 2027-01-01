@@ -34,7 +34,11 @@ internal fun DrawScope.drawEditorCarets(
     val version = state.version
     val foldVersion = state.foldVersion
     val textVersion = state.textVersion
-    val docCursor = state.cursor.coerceIn(0, state.length)
+    val docCursor = (if (state.isVimEnabled && state.vimVisualCaretOffset >= 0) {
+        state.vimVisualCaretOffset
+    } else {
+        state.cursor
+    }).coerceIn(0, state.length)
     val lineHeight = metrics.lineHeight * zoom
     val charWidth = metrics.charWidth * zoom
     val gutterWidth = metrics.gutterWidth * zoom

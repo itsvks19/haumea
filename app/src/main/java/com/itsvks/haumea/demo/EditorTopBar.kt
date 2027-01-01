@@ -95,6 +95,7 @@ private enum class OptionDialog {
     CursorStyle,
     CursorBlink,
     CursorMoveMode,
+    VimInsertCursor,
     FontSize,
 }
 
@@ -766,6 +767,25 @@ private fun ViewMenuItems(
         onOpenDialog(OptionDialog.CursorMoveMode)
     }
     MenuDivider(colors)
+    IdeMenuItem("Vim Mode", colors, checked = settings.vim.enabled) {
+        workspace.updateSettings {
+            it.copy(vim = it.vim.copy(enabled = !it.vim.enabled))
+        }
+    }
+    IdeMenuItem("Relative Line Numbers", colors, checked = settings.vim.relativeLineNumbers) {
+        workspace.updateSettings {
+            it.copy(vim = it.vim.copy(relativeLineNumbers = !it.vim.relativeLineNumbers))
+        }
+    }
+    IdeMenuItem(
+        "Vim Insert Cursor",
+        colors,
+        badge = settings.vim.cursorShapes.insert?.name ?: "Inherit",
+        showChevron = true,
+    ) {
+        onOpenDialog(OptionDialog.VimInsertCursor)
+    }
+    MenuDivider(colors)
     IdeMenuItem("Dark Theme", colors, checked = workspace.isDarkTheme) {
         workspace.isDarkTheme = !workspace.isDarkTheme
     }
@@ -997,6 +1017,88 @@ private fun OptionSelectionDialog(
             },
             onDismiss = onDismiss,
         )
+
+        OptionDialog.VimInsertCursor -> {
+            val options = listOf("Inherit", "Line", "Block", "Underline")
+            val current = settings.vim.cursorShapes.insert?.name ?: "Inherit"
+            Dialog(onDismissRequest = onDismiss) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.gutterBackground,
+                    border = BorderStroke(1.dp, colors.gutterDivider),
+                    shadowElevation = 0.dp,
+                ) {
+                    Column {
+                        Text(
+                            text = "Vim Insert Cursor",
+                            color = colors.text,
+                            fontSize = 13.5.sp,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        )
+                        HorizontalDivider(color = colors.gutterDivider, thickness = 1.dp)
+                        Column(
+                            modifier = Modifier
+                                .selectableGroup()
+                                .background(colors.background.copy(alpha = 0.45f))
+                                .padding(vertical = 6.dp),
+                        ) {
+                            options.forEach { label ->
+                                val isSelected = label == current
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 1.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (isSelected) colors.popupSelectedBg else Color.Transparent)
+                                        .selectable(
+                                            selected = isSelected,
+                                            role = Role.RadioButton,
+                                            onClick = {
+                                                val mapped = when (label) {
+                                                    "Line" -> CursorStyle.Line
+                                                    "Block" -> CursorStyle.Block
+                                                    "Underline" -> CursorStyle.Underline
+                                                    else -> null
+                                                }
+                                                workspace.updateSettings {
+                                                    it.copy(
+                                                        vim = it.vim.copy(
+                                                            cursorShapes = it.vim.cursorShapes.copy(insert = mapped),
+                                                        ),
+                                                    )
+                                                }
+                                                onDismiss()
+                                            },
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (isSelected) colors.linkColor else colors.text,
+                                        fontSize = 12.sp,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    )
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = colors.linkColor,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         OptionDialog.FontSize -> FontSizeSliderDialog(
             currentSize = settings.fontSize.value,

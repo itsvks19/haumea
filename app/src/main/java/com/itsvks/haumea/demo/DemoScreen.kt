@@ -63,7 +63,9 @@ import com.itsvks.haumea.editor.diff.DirectDiffStateAccess
 import com.itsvks.haumea.editor.merge.MergeEditor
 import com.itsvks.haumea.editor.merge.MergeState
 import com.itsvks.haumea.editor.settings.InlineDiagnosticsOptions
+import com.itsvks.haumea.editor.vim.VimMode
 import com.itsvks.haumea.event.ChangeHunkReverted
+import com.itsvks.haumea.event.VimCommand
 import com.itsvks.haumea.event.ChangeHunkStaged
 import com.itsvks.haumea.event.CodeActionSelect
 import com.itsvks.haumea.event.CodeLensClick
@@ -575,6 +577,10 @@ fun DemoScreen(modifier: Modifier = Modifier) {
                                 }
                             }
 
+                            is VimCommand -> {
+                                status = "Vim :${event.command}"
+                            }
+
                             else -> Unit
                         }
                     }
@@ -855,6 +861,57 @@ fun EditorStatusBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            val vim = workspace.settings.vim
+            if (vim.enabled) {
+                val vs = state.vimState
+                val modeColor = when (vs.mode) {
+                    VimMode.Insert -> Color(0xFF4CAF50)
+                    VimMode.Visual, VimMode.VisualLine -> Color(0xFFAB47BC)
+                    VimMode.Replace -> Color(0xFFEF5350)
+                    VimMode.Command, VimMode.SearchForward, VimMode.SearchBackward -> colors.diagnosticWarning
+                    VimMode.Normal -> colors.linkColor
+                }
+                StatusChip(
+                    text = vs.mode.displayName,
+                    color = modeColor,
+                    pillBg = modeColor.copy(alpha = 0.16f),
+                ) {
+                    workspace.updateSettings {
+                        it.copy(vim = it.vim.copy(enabled = false))
+                    }
+                    onStatus("Vim mode off")
+                }
+                if (vs.recordingMacro != null) {
+                    StatusChip(
+                        text = "REC @${vs.recordingMacro}",
+                        color = colors.diagnosticError,
+                        pillBg = colors.diagnosticError.copy(alpha = 0.14f),
+                    ) {}
+                }
+                if (vs.pendingKeys.isNotEmpty()) {
+                    Text(
+                        text = vs.pendingKeys,
+                        color = colors.text,
+                        fontSize = 10.5.sp,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+                val vimMsg = vs.lastError ?: vs.statusMessage
+                if (vimMsg != null) {
+                    Text(
+                        text = vimMsg,
+                        color = if (vs.lastError != null) colors.diagnosticError else colors.gutterText,
+                        fontSize = 10.5.sp,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 180.dp),
+                    )
+                }
+            }
+
             val cursorLabel = buildString {
                 append("Ln ${line + 1}, Col ${column + 1}")
                 if (selCount > 0) append(" ($selCount sel)")

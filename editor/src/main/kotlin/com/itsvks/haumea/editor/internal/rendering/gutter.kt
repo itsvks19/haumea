@@ -282,9 +282,10 @@ internal fun DrawScope.drawEditorGutter(
             val fontMetrics = if (zoom == 1f) metrics.gutterNumberFm else metrics.gutterNumberPaint.fontMetrics
             val baseline = (lineHeight - (fontMetrics.bottom - fontMetrics.top)) * 0.5f - fontMetrics.top
             val numberX = gutterOffsetX + numberColumnWidth - metrics.gutterNumRightGapPx * zoom
+            val numberText = formatGutterLineNumber(state, caches, line)
             drawIntoCanvas { canvas ->
                 canvas.nativeCanvas.drawText(
-                    caches.lineNumberText(line),
+                    numberText,
                     numberX,
                     lineTopY + baseline,
                     metrics.gutterNumberPaint,
@@ -343,4 +344,50 @@ internal fun DrawScope.drawDeletedGutterTick(
         topLeft = Offset(barX, anchorY - halfHeight),
         size = Size(barWidth, halfHeight * 2f),
     )
+}
+
+/**
+ * Formats the gutter line number for [line], respecting Vim hybrid relative line numbers
+ * and skipping collapsed fold ranges like Vim's `relativenumber`.
+ */
+internal fun formatGutterLineNumber(
+    state: EditorState,
+    caches: DrawCaches,
+    line: Int,
+): String {
+    if (!state.settings.vim.enabled || !state.settings.vim.relativeLineNumbers) {
+        return caches.lineNumberText(line)
+    }
+    val cursorLine = state.cursorLine
+    if (line == cursorLine) {
+        return caches.lineNumberText(line)
+    }
+    val distance = visibleLineDistance(line, cursorLine, state.hiddenRanges)
+    return if (distance > 0) caches.lineNumberText(distance - 1) else caches.lineNumberText(0)
+}
+
+internal fun visibleLineDistance(
+    lineA: Int,
+    lineB: Int,
+    hiddenRanges: List<IntRange>,
+): Int {
+    val lo = if (lineA <= lineB) lineA else lineB
+    val hi = if (lineA <= lineB) lineB else lineA
+    val raw = hi - lo
+    if (raw <= 1 || hiddenRanges.isEmpty()) return raw
+
+    var hidden = 0
+    val innerStart = lo + 1
+    val innerEnd = hi - 1
+    for (i in hiddenRanges.indices) {
+        val r = hiddenRanges[i]
+        if (r.first > innerEnd) break
+        if (r.last < innerStart) continue
+        val overlapStart = if (r.first > innerStart) r.first else innerStart
+        val overlapEnd = if (r.last < innerEnd) r.last else innerEnd
+        if (overlapEnd >= overlapStart) {
+            hidden += overlapEnd - overlapStart + 1
+        }
+    }
+    return (raw - hidden).coerceAtLeast(1)
 }

@@ -11,6 +11,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.Clipboard
 import com.itsvks.haumea.editor.EditorState
+import com.itsvks.haumea.editor.vim.VimMode
+import com.itsvks.haumea.editor.vim.toVimKey
 import com.itsvks.haumea.event.Copy
 import com.itsvks.haumea.event.Cut
 import com.itsvks.haumea.event.KeyPressed
@@ -31,6 +33,13 @@ internal fun Modifier.editorKeyShortcuts(
 
     if (state.dispatchKeyInterceptors(event)) return@onPreviewKeyEvent true
     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+
+    if (state.isVimEnabled) {
+        val vimKey = event.toVimKey()
+        if (vimKey != null && state.vimEngine.handleKey(vimKey)) return@onPreviewKeyEvent true
+        // In non-Insert Vim modes, do not let default editor shortcuts hijack keys
+        if (state.vimEngine.mode != VimMode.Insert) return@onPreviewKeyEvent false
+    }
 
     val shift = event.isShiftPressed
     val ctrl = event.isCtrlPressed

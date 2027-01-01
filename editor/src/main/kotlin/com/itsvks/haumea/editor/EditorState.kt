@@ -18,6 +18,10 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
 import com.itsvks.haumea.editor.history.EditorHistoryStore
 import com.itsvks.haumea.editor.input.EditorKeyInterceptor
+import com.itsvks.haumea.editor.vim.EditorStateVimHost
+import com.itsvks.haumea.editor.vim.VimEngine
+import com.itsvks.haumea.editor.vim.VimMode
+import com.itsvks.haumea.editor.vim.VimUiState
 import com.itsvks.haumea.editor.internal.SESSION_DEFAULT_MAX_UNDO_BYTES
 import com.itsvks.haumea.editor.internal.SESSION_DEFAULT_MAX_UNDO_ENTRIES
 import com.itsvks.haumea.editor.internal.acceptCompletionImpl
@@ -668,6 +672,27 @@ class EditorState(
     internal val lineBackgroundsByLine = SparseArray<Color>()
     internal val extensions = ArrayList<EditorExtension>()
     internal val keyInterceptors = ArrayList<EditorKeyInterceptor>()
+    internal val vimHost = EditorStateVimHost(this)
+    internal val vimEngine = VimEngine(vimHost)
+
+    /**
+     * Current Vim modal state (mode, pending operator keys, command/search buffer, status message).
+     * Active when [EditorSettings.vim] has `enabled = true`.
+     */
+    var vimState: VimUiState by mutableStateOf(VimUiState())
+        internal set
+
+    /**
+     * Whether Vim mode is currently active for this editor.
+     */
+    val isVimEnabled: Boolean get() = settings.vim.enabled
+
+    /**
+     * Active character caret offset during Vim Visual / Visual Line mode (`-1` when inactive),
+     * so the block cursor sits on the active selected character rather than the exclusive end.
+     */
+    internal var vimVisualCaretOffset: Int by mutableIntStateOf(-1)
+
     internal val extensionDecorationsBuffer = ArrayList<LineSpanDecoration>(16)
     internal val selectionExpandStack = ArrayDeque<Cursor>()
 
@@ -842,6 +867,15 @@ class EditorState(
             version++
         }
 
+        if (newSettings.vim.enabled != prev.vim.enabled) {
+            vimEngine.reset(VimMode.Normal)
+            vimState = vimEngine.uiState
+            touchCaret()
+            version++
+        } else if (newSettings.vim.relativeLineNumbers != prev.vim.relativeLineNumbers) {
+            version++
+        }
+
         if (
             newSettings.scrollBeyondLastLine != prev.scrollBeyondLastLine ||
             newSettings.extraBottomLines != prev.extraBottomLines ||
@@ -850,6 +884,14 @@ class EditorState(
             clampScroll()
             version++
         }
+    }
+
+    /**
+     * Enables or disables modal Vim editing on this editor state.
+     */
+    fun setVimMode(enabled: Boolean) {
+        if (settings.vim.enabled == enabled) return
+        updateSettings { it.copy(vim = it.vim.copy(enabled = enabled)) }
     }
 
     inline fun updateSettings(transform: (EditorSettings) -> EditorSettings) {
@@ -1464,6 +1506,34 @@ class EditorState(
     fun clearSearch() = clearSearchImpl()
     fun findNext(): SearchMatch? = findNextImpl()
     fun findPrevious(): SearchMatch? = findPreviousImpl()
+
+    /**
+     * Binary-searches [searchState.matches][SearchState.matches] and moves [SearchState.activeIndex] to the match
+     * containing or starting at [offset] without re-running search.
+     */
+    internal fun syncActiveSearchMatch(offset: Int) {
+        val matches = searchState.matches
+        if (matches.isEmpty()) return
+        var lo = 0
+        var hi = matches.lastIndex
+        var found = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val m = matches[mid]
+            when {
+                offset < m.startOffset -> hi = mid - 1
+                offset >= m.endOffset -> lo = mid + 1
+                else -> {
+                    found = mid
+                    break
+                }
+            }
+        }
+        if (found >= 0 && found != searchState.activeIndex) {
+            searchState = searchState.copy(activeIndex = found)
+            version++
+        }
+    }
 
     /**
      * Replaces the active search match with [replacement] and moves to the next match.

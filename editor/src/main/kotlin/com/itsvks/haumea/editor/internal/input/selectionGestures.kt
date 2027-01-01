@@ -306,6 +306,7 @@ internal fun Modifier.editorTapAndLongPress(
             else -> {
                 if (!state.readOnly) keyboard?.show()
                 state.moveCursorTo(offset)
+                if (state.isVimEnabled) state.vimEngine.clampCursorForCurrentMode()
 
                 if (state.hasEventListeners) {
                     val line = state.buffer.lineOf(offset)
