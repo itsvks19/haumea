@@ -442,8 +442,9 @@ internal class VimEngine(private val host: VimHost) {
             VimKey.Up -> {
                 val count = consumeCount()
                 if (pendingOperator != null) {
-                    val targetLine = (host.lineOf(host.cursor) - count).coerceAtLeast(0)
-                    applyLinewiseOperator(pendingOperator!!, targetLine, host.lineOf(host.cursor))
+                    val curLine = host.lineOf(host.cursor)
+                    val targetLine = host.stepVisibleLine(curLine, -count)
+                    applyLinewiseOperator(pendingOperator!!, targetLine, curLine)
                 } else {
                     moveVertical(-count)
                 }
@@ -452,8 +453,9 @@ internal class VimEngine(private val host: VimHost) {
             VimKey.Down -> {
                 val count = consumeCount()
                 if (pendingOperator != null) {
-                    val targetLine = (host.lineOf(host.cursor) + count).coerceAtMost(max(0, host.lineCount - 1))
-                    applyLinewiseOperator(pendingOperator!!, host.lineOf(host.cursor), targetLine)
+                    val curLine = host.lineOf(host.cursor)
+                    val targetLine = host.stepVisibleLine(curLine, count)
+                    applyLinewiseOperator(pendingOperator!!, curLine, targetLine)
                 } else {
                     moveVertical(count)
                 }
@@ -479,7 +481,7 @@ internal class VimEngine(private val host: VimHost) {
             }
             VimKey.Enter -> {
                 val count = consumeCount()
-                val targetLine = (host.lineOf(host.cursor) + count).coerceAtMost(max(0, host.lineCount - 1))
+                val targetLine = host.stepVisibleLine(host.lineOf(host.cursor), count)
                 moveCursorNormal(VimMotions.firstNonBlankOffset(host, targetLine), resetCol = true)
                 return true
             }
@@ -1259,13 +1261,13 @@ internal class VimEngine(private val host: VimHost) {
                 true
             }
             'j' -> {
-                val endLine = (curLine + count).coerceAtMost(max(0, host.lineCount - 1))
+                val endLine = host.stepVisibleLine(curLine, count)
                 recordMotionOpKeys(op, count, ch)
                 applyLinewiseOperator(op, curLine, endLine)
                 true
             }
             'k' -> {
-                val startLine = (curLine - count).coerceAtLeast(0)
+                val startLine = host.stepVisibleLine(curLine, -count)
                 recordMotionOpKeys(op, count, ch)
                 applyLinewiseOperator(op, startLine, curLine)
                 true
@@ -1372,7 +1374,7 @@ internal class VimEngine(private val host: VimHost) {
                 return true
             }
             VimKey.Enter -> {
-                val targetLine = (host.lineOf(visualCursor) + consumeCount()).coerceAtMost(max(0, host.lineCount - 1))
+                val targetLine = host.stepVisibleLine(host.lineOf(visualCursor), consumeCount())
                 moveVisualToOffset(VimMotions.firstNonBlankOffset(host, targetLine))
                 return true
             }
@@ -1632,7 +1634,7 @@ internal class VimEngine(private val host: VimHost) {
         val curLine = host.lineOf(visualCursor)
         val curCol = preferredCol ?: (visualCursor - host.lineStart(curLine))
         preferredCol = curCol
-        val targetLine = (curLine + delta).coerceIn(0, max(0, host.lineCount - 1))
+        val targetLine = host.stepVisibleLine(curLine, delta)
         val lineLen = host.lineText(targetLine).length
         val maxCol = if (lineLen > 0) lineLen - 1 else 0
         visualCursor = host.lineStart(targetLine) + curCol.coerceIn(0, maxCol)
@@ -2330,7 +2332,7 @@ internal class VimEngine(private val host: VimHost) {
         val curLine = host.lineOf(host.cursor)
         val curCol = preferredCol ?: (host.cursor - host.lineStart(curLine))
         preferredCol = curCol
-        val targetLine = (curLine + delta).coerceIn(0, max(0, host.lineCount - 1))
+        val targetLine = host.stepVisibleLine(curLine, delta)
         val lineLen = host.lineText(targetLine).length
         val maxCol = if (lineLen > 0) lineLen - 1 else 0
         host.setCursor(host.lineStart(targetLine) + curCol.coerceIn(0, maxCol))

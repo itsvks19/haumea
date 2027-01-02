@@ -772,9 +772,9 @@ private fun ViewMenuItems(
             it.copy(vim = it.vim.copy(enabled = !it.vim.enabled))
         }
     }
-    IdeMenuItem("Relative Line Numbers", colors, checked = settings.vim.relativeLineNumbers) {
+    IdeMenuItem("Relative Line Numbers", colors, checked = settings.relativeLineNumbers) {
         workspace.updateSettings {
-            it.copy(vim = it.vim.copy(relativeLineNumbers = !it.vim.relativeLineNumbers))
+            it.copy(relativeLineNumbers = !it.relativeLineNumbers)
         }
     }
     IdeMenuItem(

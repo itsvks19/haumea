@@ -64,6 +64,15 @@ internal interface VimHost {
     fun viewportLines(): Int
     fun firstVisibleLine(): Int
 
+    /**
+     * Steps [delta] visible (unfolded) lines from [fromLine], treating each closed fold as a
+     * single line like Vim. Clamps at document bounds.
+     */
+    fun stepVisibleLine(fromLine: Int, delta: Int): Int {
+        if (lineCount <= 0) return 0
+        return (fromLine + delta).coerceIn(0, lineCount - 1)
+    }
+
     fun findMatch(query: String, ignoreCase: Boolean, fromOffset: Int, forward: Boolean): IntRange?
     fun highlightSearch(query: String, ignoreCase: Boolean)
     fun syncActiveSearchMatch(offset: Int) {}

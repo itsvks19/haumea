@@ -127,6 +127,24 @@ internal class EditorStateVimHost(private val state: EditorState) : VimHost {
         return state.visualIndex.findLineAtRow(row).coerceIn(0, max(0, state.lineCount - 1))
     }
 
+    override fun stepVisibleLine(fromLine: Int, delta: Int): Int {
+        if (state.lineCount <= 0) return 0
+        var target = fromLine.coerceIn(0, state.lineCount - 1)
+        if (delta == 0) return target
+        val forward = delta > 0
+        val steps = if (forward) delta else -delta
+        repeat(steps) {
+            val next = if (forward) {
+                state.visualIndex.nextVisibleLine(target)
+            } else {
+                state.visualIndex.prevVisibleLine(target)
+            }
+            if (next < 0) return target
+            target = next
+        }
+        return target
+    }
+
     override fun findMatch(query: String, ignoreCase: Boolean, fromOffset: Int, forward: Boolean): IntRange? {
         if (query.isEmpty() || state.length == 0) return null
         val desiredMatchCase = !ignoreCase
@@ -235,7 +253,7 @@ internal class EditorStateVimHost(private val state: EditorState) : VimHost {
             val s = state.settings
             return buildString {
                 if (s.showLineNumbers) append("nu ") else append("nonu ")
-                if (v.relativeLineNumbers) append("rnu ") else append("nornu ")
+                if (s.relativeLineNumbers) append("rnu ") else append("nornu ")
                 if (s.wordWrap) append("wrap ") else append("nowrap ")
                 if (v.ignoreCase) append("ic ") else append("noic ")
                 if (v.smartCase) append("scs ") else append("noscs ")
@@ -253,10 +271,10 @@ internal class EditorStateVimHost(private val state: EditorState) : VimHost {
                 "nu", "number" -> state.updateSettings { it.copy(showLineNumbers = true) }
                 "nonu", "nonumber" -> state.updateSettings { it.copy(showLineNumbers = false) }
                 "rnu", "relativenumber" -> state.updateSettings {
-                    it.copy(vim = it.vim.copy(relativeLineNumbers = true))
+                    it.copy(relativeLineNumbers = true)
                 }
                 "nornu", "norelativenumber" -> state.updateSettings {
-                    it.copy(vim = it.vim.copy(relativeLineNumbers = false))
+                    it.copy(relativeLineNumbers = false)
                 }
                 "wrap" -> state.updateSettings { it.copy(wordWrap = true) }
                 "nowrap" -> state.updateSettings { it.copy(wordWrap = false) }

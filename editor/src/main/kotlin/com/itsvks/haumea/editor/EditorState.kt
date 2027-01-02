@@ -889,7 +889,7 @@ class EditorState(
             vimState = vimEngine.uiState
             touchCaret()
             version++
-        } else if (newSettings.vim.relativeLineNumbers != prev.vim.relativeLineNumbers) {
+        } else if (newSettings.relativeLineNumbers != prev.relativeLineNumbers) {
             version++
         }
 

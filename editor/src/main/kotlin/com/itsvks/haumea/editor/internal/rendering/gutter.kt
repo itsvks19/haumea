@@ -355,9 +355,7 @@ internal fun formatGutterLineNumber(
     caches: DrawCaches,
     line: Int,
 ): String {
-    val useRelative = state.settings.relativeLineNumbers ||
-        (state.settings.vim.enabled && state.settings.vim.relativeLineNumbers)
-    if (!useRelative) {
+    if (!state.settings.relativeLineNumbers) {
         return caches.lineNumberText(line)
     }
     val cursorLine = state.cursorLine

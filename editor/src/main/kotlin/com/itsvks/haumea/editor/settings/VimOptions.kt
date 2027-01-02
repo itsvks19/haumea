@@ -25,8 +25,6 @@ data class VimCursorShapes(
  * Configuration options for modal Vim editing.
  *
  * @property enabled Enables Vim modal key handling, cursor shape switching, and command line.
- * @property relativeLineNumbers Displays visible line distance relative to the cursor line (with
- *   the current line showing its absolute 1-based number), skipping collapsed folds.
  * @property useSystemClipboard Syncs unnamed yanks/deletes/pastes with the system clipboard when
  *   supported by the host.
  * @property ignoreCase Makes Vim searches (`/`, `?`, `:s`) case-insensitive by default.
@@ -40,7 +38,6 @@ data class VimCursorShapes(
 @Serializable
 data class VimOptions(
     val enabled: Boolean = false,
-    val relativeLineNumbers: Boolean = false,
     val useSystemClipboard: Boolean = false,
     val ignoreCase: Boolean = true,
     val smartCase: Boolean = true,

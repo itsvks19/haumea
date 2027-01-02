@@ -21,7 +21,7 @@ It stays smooth on a real phone, even with large files.
 
 **Editing**
 
-- Undo and redo, multiple cursors, column selection
+- Undo and redo, multiple cursors, column selection, Vim mode
 - Line operations, comment toggling, case conversion
 - Smart indent, auto-close pairs, bracket matching, snippets
 - Find and replace with regex, whole word and search in selection
@@ -34,7 +34,7 @@ It stays smooth on a real phone, even with large files.
 
 **View**
 
-- Word wrap, line numbers, indent guides, whitespace markers
+- Word wrap, absolute and fold-aware relative line numbers, indent guides, whitespace markers
 - Code folding, sticky lines, minimap, breadcrumbs
 - Dark and light themes, pinch to zoom, animated cursor
 
@@ -99,6 +99,7 @@ You need Java 21 and stable Rust with the `aarch64-linux-android` and `x86_64-li
 
 ```bash
 ./gradlew :app:assembleDebug
+./gradlew :editor:testDebugUnitTest
 cargo test --manifest-path editor/Cargo.toml
 ```
 

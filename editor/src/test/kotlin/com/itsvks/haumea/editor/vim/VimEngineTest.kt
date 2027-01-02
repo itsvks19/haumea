@@ -21,6 +21,8 @@ class VimEngineTest {
         override var anchor: Int = 0
             private set
         var clipboard: String? = null
+        var relativeLineNumbers: Boolean = false
+        var hiddenRanges: List<IntRange> = emptyList()
         var visualCaretOffset: Int = -1
             private set
         var lastSyncedSearchOffset: Int = -1
@@ -152,6 +154,22 @@ class VimEngineTest {
         override fun viewportLines(): Int = 10
         override fun firstVisibleLine(): Int = 0
 
+        override fun stepVisibleLine(fromLine: Int, delta: Int): Int {
+            if (lineCount <= 0) return 0
+            var target = fromLine.coerceIn(0, lineCount - 1)
+            val step = if (delta >= 0) 1 else -1
+            val count = if (delta >= 0) delta else -delta
+            repeat(count) {
+                var candidate = target + step
+                while (candidate in 0 until lineCount && hiddenRanges.any { candidate in it }) {
+                    candidate += step
+                }
+                if (candidate !in 0 until lineCount) return target
+                target = candidate
+            }
+            return target
+        }
+
         override fun findMatch(query: String, ignoreCase: Boolean, fromOffset: Int, forward: Boolean): IntRange? {
             if (query.isEmpty() || buf.isEmpty()) return null
             val opts = if (ignoreCase) setOf(RegexOption.IGNORE_CASE) else emptySet()
@@ -178,8 +196,8 @@ class VimEngineTest {
 
         override fun applySetOption(raw: String): String {
             return when (raw) {
-                "rnu" -> { options = options.copy(relativeLineNumbers = true); "rnu" }
-                "nornu" -> { options = options.copy(relativeLineNumbers = false); "nornu" }
+                "rnu" -> { relativeLineNumbers = true; "rnu" }
+                "nornu" -> { relativeLineNumbers = false; "nornu" }
                 "ic" -> { options = options.copy(ignoreCase = true); "ic" }
                 "noic" -> { options = options.copy(ignoreCase = false); "noic" }
                 else -> "E: Unknown option: $raw"
@@ -442,7 +460,11 @@ class VimEngineTest {
 
         type(engine, host, ":set rnu")
         enter(engine, host)
-        assertTrue(host.options.relativeLineNumbers)
+        assertTrue(host.relativeLineNumbers)
+
+        type(engine, host, ":set nornu")
+        enter(engine, host)
+        assertTrue(!host.relativeLineNumbers)
 
         type(engine, host, ":wq")
         enter(engine, host)
@@ -526,5 +548,34 @@ class VimEngineTest {
         assertEquals(4, visibleLineDistance(0, 7, hidden))
         assertEquals(6, visibleLineDistance(0, 12, hidden))
         assertEquals(12, visibleLineDistance(0, 12, emptyList()))
+    }
+
+    @Test
+    fun verticalMotionsSkipCollapsedFolds() {
+        val host = FakeVimHost("L0\nL1\nL2\nL3\nL4\nL5\nL6")
+        host.hiddenRanges = listOf(2..4)
+        val engine = VimEngine(host)
+
+        // From line 0, relative distance to line 5 is 2 (visible: L0, L1, L5)
+        assertEquals(2, visibleLineDistance(0, 5, host.hiddenRanges))
+
+        // 2j lands directly on L5 (line index 5), skipping folded L2..L4
+        type(engine, host, "2j")
+        assertEquals(5, host.lineOf(host.cursor))
+
+        // k jumps straight back over the fold to L1 (line index 1)
+        type(engine, host, "k")
+        assertEquals(1, host.lineOf(host.cursor))
+
+        // Visual 1j selects from L1 through L5 across the closed fold
+        type(engine, host, "Vj")
+        assertEquals(1, host.lineOf(host.anchor))
+        assertEquals(5, host.lineOf(host.visualCaretOffset))
+        esc(engine)
+
+        // dj from L1 deletes through L5 (leaving only L0 and L6)
+        type(engine, host, "k")
+        type(engine, host, "dj")
+        assertEquals("L0\nL6", host.text)
     }
 }
