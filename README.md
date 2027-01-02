@@ -59,7 +59,7 @@ It stays smooth on a real phone, even with large files.
 
 ```kotlin
 dependencies {
-    implementation("io.github.itsvks19:haumea:0.1.1")
+    implementation("io.github.itsvks19:haumea:0.2.0")
 }
 ```
 
