@@ -55,6 +55,7 @@ data class EditorSettings(
     val scrollBeyondLastColumn: Int = 6,
 
     val showLineNumbers: Boolean = true,
+    val relativeLineNumbers: Boolean = false,
     val showFoldingControls: Boolean = true,
     val showIndentGuides: Boolean = true,
     val rainbowBrackets: Boolean = true,

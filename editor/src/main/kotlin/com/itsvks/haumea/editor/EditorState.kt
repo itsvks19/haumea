@@ -32,6 +32,7 @@ import com.itsvks.haumea.editor.internal.addCursorVertically
 import com.itsvks.haumea.editor.internal.addExtensionImpl
 import com.itsvks.haumea.editor.internal.addNextOccurrenceImpl
 import com.itsvks.haumea.editor.internal.applyDetectedIndentationImpl
+import com.itsvks.haumea.editor.internal.appendTextImpl
 import com.itsvks.haumea.editor.internal.applyTextEditsImpl
 import com.itsvks.haumea.editor.internal.captureSessionSnapshotImpl
 import com.itsvks.haumea.editor.internal.clampScrollImpl
@@ -84,6 +85,7 @@ import com.itsvks.haumea.editor.internal.indentSelectionImpl
 import com.itsvks.haumea.editor.internal.insertImpl
 import com.itsvks.haumea.editor.internal.insertSnippetImpl
 import com.itsvks.haumea.editor.internal.invalidateLayoutsImpl
+import com.itsvks.haumea.editor.internal.isAtBottomImpl
 import com.itsvks.haumea.editor.internal.isLineHiddenImpl
 import com.itsvks.haumea.editor.internal.joinLinesImpl
 import com.itsvks.haumea.editor.internal.jumpToAdjacentDiagnostic
@@ -94,6 +96,7 @@ import com.itsvks.haumea.editor.internal.linkedEditingRangesImpl
 import com.itsvks.haumea.editor.internal.linkedRangesOnLineImpl
 import com.itsvks.haumea.editor.internal.loadFromFileImpl
 import com.itsvks.haumea.editor.internal.loadFromStreamImpl
+import com.itsvks.haumea.editor.internal.maxScrollYPx
 import com.itsvks.haumea.editor.internal.moveCursorToImpl
 import com.itsvks.haumea.editor.internal.moveCursorToPositionImpl
 import com.itsvks.haumea.editor.internal.moveHorizontalImpl
@@ -136,7 +139,9 @@ import com.itsvks.haumea.editor.internal.saveToFileImpl
 import com.itsvks.haumea.editor.internal.scheduleAsyncParse
 import com.itsvks.haumea.editor.internal.screenPositionForDocumentOffsetImpl
 import com.itsvks.haumea.editor.internal.screenPositionForImpl
+import com.itsvks.haumea.editor.internal.scrollToBottomImpl
 import com.itsvks.haumea.editor.internal.scrollToLineImpl
+import com.itsvks.haumea.editor.internal.setScrollPositionImpl
 import com.itsvks.haumea.editor.internal.selectAllOccurrencesImpl
 import com.itsvks.haumea.editor.internal.selectColumnBoxImpl
 import com.itsvks.haumea.editor.internal.selectLineAtImpl
@@ -365,6 +370,18 @@ class EditorState(
      */
     var scrollY by mutableFloatStateOf(0f)
         internal set
+
+    /**
+     * Current measured viewport height in pixels, or `0` before the first layout pass.
+     */
+    val viewportHeightPx: Int
+        get() = viewportHeight
+
+    /**
+     * Maximum vertical scroll offset in pixels for the current content and viewport height.
+     */
+    val maxScrollY: Float
+        get() = maxScrollYPx()
 
     /**
      * High-precision vertical scroll offset in pixels, avoiding Float quantization beyond ~16.7M px
@@ -1062,6 +1079,29 @@ class EditorState(
     fun scrollToLine(line: Int) = scrollToLineImpl(line)
 
     /**
+     * Scrolls vertically to the bottom of the document without changing horizontal scroll.
+     *
+     * @see isAtBottom
+     * @see setScrollPosition
+     */
+    fun scrollToBottom() = scrollToBottomImpl()
+
+    /**
+     * Sets the editor scroll offset clamped to the current scrollable bounds.
+     */
+    fun setScrollPosition(
+        x: Float = scrollX,
+        y: Float = scrollY,
+    ) = setScrollPositionImpl(x, y)
+
+    /**
+     * Whether the viewport is within [thresholdPx] pixels of the bottom of the document.
+     */
+    fun isAtBottom(
+        thresholdPx: Float = lineHeightPx.coerceAtLeast(1f) * 2f,
+    ): Boolean = isAtBottomImpl(thresholdPx)
+
+    /**
      * Writes up to [EditorSettings.maxStickyLines] enclosing [FoldKind.Region] headers
      * (outermost first) into [outLines] and [outEnds], and returns how many were written.
      */
@@ -1694,7 +1734,27 @@ class EditorState(
     }
 
     fun insert(text: String) = insertImpl(text)
-    fun setText(text: String) = setTextImpl(text)
+
+    /**
+     * Replaces the entire document text, working even when [readOnly] is `true`.
+     *
+     * When [preservePosition] is `true`, keeps the existing cursor, selection, and scroll offset
+     * (clamped to the new document bounds) instead of resetting to offset `0`.
+     */
+    fun setText(
+        text: String,
+        preservePosition: Boolean = false,
+    ) = setTextImpl(text, preservePosition)
+
+    /**
+     * Appends [text] to the end of the document without replacing the entire buffer.
+     */
+    fun appendText(
+        text: String,
+        allowWhenReadOnly: Boolean = false,
+        preserveCursor: Boolean = false,
+        recordUndo: Boolean = !allowWhenReadOnly,
+    ) = appendTextImpl(text, allowWhenReadOnly, preserveCursor, recordUndo)
 
     /**
      * Applies a batch of non-overlapping [TextEdit]s as a single undo step.
@@ -1711,7 +1771,8 @@ class EditorState(
         cursorAfter: Int = -1,
         sync: Boolean = true,
         allowWhenReadOnly: Boolean = false,
-    ) = replaceImpl(start, end, text, cursorAfter, sync, allowWhenReadOnly)
+        recordUndoEntry: Boolean = true,
+    ) = replaceImpl(start, end, text, cursorAfter, sync, allowWhenReadOnly, recordUndoEntry)
 
     /**
      * Inserts typed text with auto-closing brackets and quotes, pair skip-over, selection

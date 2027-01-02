@@ -52,14 +52,64 @@ internal fun EditorState.insertImpl(text: String) {
     applyBatchedCursorEdits(edits)
 }
 
-internal fun EditorState.setTextImpl(text: String) {
+internal fun EditorState.setTextImpl(
+    text: String,
+    preservePosition: Boolean = false,
+) {
+    val prevCursor = cursor
+    val prevAnchor = anchor
+    val prevScrollX = scrollX
+    val prevScrollYD = scrollYD
+
     extraCursors = emptyList()
     clearLinkedEditing()
     lineEnding = detectLineEnding(text)
-    replace(0, length, text, allowWhenReadOnly = true)
-    cursor = 0; anchor = 0
+    replace(0, length, text, allowWhenReadOnly = true, recordUndoEntry = false)
+
+    if (preservePosition) {
+        cursor = prevCursor.coerceIn(0, length)
+        anchor = prevAnchor.coerceIn(0, length)
+        scrollX = if (settings.wordWrap) 0f else prevScrollX.coerceIn(0f, maxScrollXPx())
+        setScrollYD(prevScrollYD.coerceIn(0.0, maxScrollYPxD()))
+        version++
+    } else {
+        cursor = 0; anchor = 0
+    }
     clearUndo()
     revision = 0
+}
+
+internal fun EditorState.appendTextImpl(
+    text: String,
+    allowWhenReadOnly: Boolean,
+    preserveCursor: Boolean,
+    recordUndo: Boolean,
+) {
+    if (text.isEmpty()) return
+    if (readOnly && !allowWhenReadOnly) return
+
+    val prevCursor = cursor
+    val prevAnchor = anchor
+    val prevScrollX = scrollX
+    val prevScrollYD = scrollYD
+    val insertOffset = length
+
+    replace(
+        start = insertOffset,
+        end = insertOffset,
+        text = text,
+        cursorAfter = if (preserveCursor) prevCursor else -1,
+        allowWhenReadOnly = allowWhenReadOnly,
+        recordUndoEntry = recordUndo,
+    )
+
+    if (preserveCursor) {
+        cursor = prevCursor.coerceIn(0, length)
+        anchor = prevAnchor.coerceIn(0, length)
+        scrollX = if (settings.wordWrap) 0f else prevScrollX.coerceAtLeast(0f)
+        setScrollYD(prevScrollYD.coerceIn(0.0, maxScrollYPxD()))
+        version++
+    }
 }
 
 internal fun EditorState.applyTextEditsImpl(edits: List<TextEdit>): Int {
@@ -167,6 +217,7 @@ internal fun EditorState.replaceImpl(
     cursorAfter: Int,
     sync: Boolean,
     allowWhenReadOnly: Boolean,
+    recordUndoEntry: Boolean = true,
 ) {
     if (readOnly && !allowWhenReadOnly) return
 
@@ -174,8 +225,10 @@ internal fun EditorState.replaceImpl(
     val e = end.coerceIn(s, length)
     if (s == e && text.isEmpty()) return
 
-    recordUndo(text)
-    revision++
+    if (recordUndoEntry) {
+        recordUndo(text)
+        revision++
+    }
 
     val oldLength = length
     val firstLine = buffer.lineOf(s)

@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.collectLatest
  * @param onClose Called when the user taps the close button.
  * @param modifier Modifier applied to the outer container.
  * @param initialShowReplace Whether the replace row starts expanded.
+ * @param allowReplace Whether replace controls are available. Defaults to `!state.readOnly`.
  * @param onStatus Optional callback for brief feedback messages.
  */
 @Composable
@@ -75,6 +76,7 @@ fun FindReplaceBar(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     initialShowReplace: Boolean = false,
+    allowReplace: Boolean = !state.readOnly,
     onStatus: ((String) -> Unit)? = null,
 ) {
     val search = state.searchState
@@ -83,7 +85,7 @@ fun FindReplaceBar(
 
     val queryState = rememberTextFieldState(search.query)
     val replaceState = rememberTextFieldState()
-    var showReplace by remember { mutableStateOf(initialShowReplace) }
+    var showReplace by remember(allowReplace) { mutableStateOf(allowReplace && initialShowReplace) }
 
     LaunchedEffect(Unit) {
         snapshotFlow { queryState.text }.collectLatest {
@@ -125,24 +127,26 @@ fun FindReplaceBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { showReplace = !showReplace }
-                        .semantics {
-                            contentDescription = if (showReplace) "Hide replace" else "Show replace"
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = ChevronRight,
-                        contentDescription = null,
-                        tint = colors.text,
+                if (allowReplace) {
+                    Box(
                         modifier = Modifier
-                            .size(16.dp)
-                            .graphicsLayer { rotationZ = chevronRotation },
-                    )
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { showReplace = !showReplace }
+                            .semantics {
+                                contentDescription = if (showReplace) "Hide replace" else "Show replace"
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = ChevronRight,
+                            contentDescription = null,
+                            tint = colors.text,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .graphicsLayer { rotationZ = chevronRotation },
+                        )
+                    }
                 }
 
                 SearchInputField(
@@ -254,7 +258,7 @@ fun FindReplaceBar(
             }
 
             AnimatedVisibility(
-                visible = showReplace,
+                visible = allowReplace && showReplace,
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut(),
             ) {

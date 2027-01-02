@@ -49,6 +49,26 @@ internal fun EditorState.scrollToLineImpl(line: Int) {
     version++
 }
 
+internal fun EditorState.scrollToBottomImpl() {
+    val curLineH = lineHeightPx.coerceAtLeast(1f)
+    val maxY = maxScrollYPxD(curLineH, viewportHeight.toFloat())
+    setScrollYD(maxY)
+    version++
+}
+
+internal fun EditorState.setScrollPositionImpl(x: Float, y: Float) {
+    scrollX = if (settings.wordWrap) 0f else x.coerceIn(0f, maxScrollXPx())
+    val curLineH = lineHeightPx.coerceAtLeast(1f)
+    setScrollYD(y.toDouble().coerceIn(0.0, maxScrollYPxD(curLineH, viewportHeight.toFloat())))
+    version++
+}
+
+internal fun EditorState.isAtBottomImpl(thresholdPx: Float): Boolean {
+    if (viewportHeight <= 0 || lineHeightPx <= 0f) return true
+    val maxY = maxScrollYPxD(lineHeightPx, viewportHeight.toFloat())
+    return scrollYD >= (maxY - thresholdPx.coerceAtLeast(0f).toDouble())
+}
+
 /**
  * Computes `(thumbTopPx, thumbSizePx)` for a scrollbar track, or null when content fits
  * within the viewport.
