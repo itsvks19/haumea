@@ -64,7 +64,14 @@ internal fun EditorState.setTextImpl(
     extraCursors = emptyList()
     clearLinkedEditing()
     lineEnding = detectLineEnding(text)
-    replace(0, length, text, allowWhenReadOnly = true, recordUndoEntry = false)
+    replace(
+        start = 0,
+        end = length,
+        text = text,
+        allowWhenReadOnly = true,
+        recordUndoEntry = false,
+        revealCaret = !preservePosition,
+    )
 
     if (preservePosition) {
         cursor = prevCursor.coerceIn(0, length)
@@ -101,6 +108,7 @@ internal fun EditorState.appendTextImpl(
         cursorAfter = if (preserveCursor) prevCursor else -1,
         allowWhenReadOnly = allowWhenReadOnly,
         recordUndoEntry = recordUndo,
+        revealCaret = !preserveCursor,
     )
 
     if (preserveCursor) {
@@ -218,6 +226,7 @@ internal fun EditorState.replaceImpl(
     sync: Boolean,
     allowWhenReadOnly: Boolean,
     recordUndoEntry: Boolean = true,
+    revealCaret: Boolean = true,
 ) {
     if (readOnly && !allowWhenReadOnly) return
 
@@ -317,7 +326,9 @@ internal fun EditorState.replaceImpl(
         updateLinkedRangesOnReplace(s, e, text, hasGrammar)
     }
 
-    revealLine(buffer.lineOf(cursor))
+    if (revealCaret) {
+        revealLine(buffer.lineOf(cursor))
+    }
     composingStart = -1
     composingEnd = -1
 
@@ -335,7 +346,9 @@ internal fun EditorState.replaceImpl(
     }
     scheduleVcsDiff()
     version++
-    touchCaret()
+    if (revealCaret) {
+        touchCaret()
+    }
 
     if (!dirty.isValid && hasGrammar) {
         scheduleAsyncParse()

@@ -1772,7 +1772,8 @@ class EditorState(
         sync: Boolean = true,
         allowWhenReadOnly: Boolean = false,
         recordUndoEntry: Boolean = true,
-    ) = replaceImpl(start, end, text, cursorAfter, sync, allowWhenReadOnly, recordUndoEntry)
+        revealCaret: Boolean = true,
+    ) = replaceImpl(start, end, text, cursorAfter, sync, allowWhenReadOnly, recordUndoEntry, revealCaret)
 
     /**
      * Inserts typed text with auto-closing brackets and quotes, pair skip-over, selection
