@@ -3,6 +3,7 @@ package com.itsvks.haumea.editor.internal
 import android.icu.text.BreakIterator
 import androidx.compose.ui.geometry.Offset
 import com.itsvks.haumea.editor.EditorState
+import com.itsvks.haumea.editor.settings.InlineDiagnosticsPosition
 import com.itsvks.haumea.event.SelectionChanged
 import com.itsvks.haumea.text.Cursor
 import com.itsvks.haumea.text.mayContainBidi
@@ -36,6 +37,14 @@ internal fun EditorState.moveCursorToImpl(offset: Int, extend: Boolean) {
     selectionExpandStack.clear()
     cursor = offset.coerceIn(0, length)
     if (!extend) anchor = cursor
+    val diagOpts = settings.inlineDiagnostics
+    if (diagOpts.enabled &&
+        diagOpts.onlyCurrentLine &&
+        diagOpts.position == InlineDiagnosticsPosition.BelowLine &&
+        diagnosticsByLine.size() > 0
+    ) {
+        refreshSelectionInfo()
+    }
     clearLinkedEditingIfOutside()
     val cLine = buffer.lineOf(cursor)
     revealLine(cLine)

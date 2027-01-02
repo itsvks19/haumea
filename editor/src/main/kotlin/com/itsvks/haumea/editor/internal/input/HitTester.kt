@@ -6,6 +6,8 @@ import com.itsvks.haumea.editor.EditorState
 import com.itsvks.haumea.editor.LinkClickMode
 import com.itsvks.haumea.editor.internal.rendering.DrawCaches
 import com.itsvks.haumea.editor.internal.rendering.EditorMetrics
+import com.itsvks.haumea.editor.internal.rendering.forEachSegment
+import com.itsvks.haumea.editor.layout.CachedLine
 import com.itsvks.haumea.event.CodeLensClick
 import com.itsvks.haumea.event.DiagnosticClick
 import com.itsvks.haumea.event.DocumentColorClick
@@ -288,23 +290,49 @@ internal class HitTester(
             }
         }
 
-        // Inlay hint and document color swatch tap
+        // Inlay hint and document color swatch tap (pixel-bounded so edge taps still place the caret)
         val localY = yInLine.coerceIn(0f, (cachedLine.heightPx(metrics.lineHeight) - 1f).coerceAtLeast(0f))
-        val displayColumn = cachedLine.offsetAt(xInLine.coerceAtLeast(0f), localY, metrics.charWidth)
         val lineInlayMap = cachedLine.inlayMap
         if (lineInlayMap != null && state.hasEventListeners) {
-            val hitHint = lineInlayMap.inlayAtDisplayOffset(displayColumn)
-            if (hitHint != null) {
-                state.emitEvent { InlayHintClick(hitHint) }
-                return true
-            }
-            val hitColor = lineInlayMap.colorSwatchAtDisplayOffset(displayColumn)
-            if (hitColor != null) {
-                state.emitEvent { DocumentColorClick(hitColor) }
-                return true
+            val tappedVisualLine = cachedLine.layout?.getLineForVerticalPosition(localY) ?: 0
+            val edgeX = xInLine
+            if (edgeX >= 0f) {
+                for (i in lineInlayMap.spans.indices) {
+                    val span = lineInlayMap.spans[i]
+                    if (isPointInsideDisplayRange(
+                            cachedLine = cachedLine,
+                            tappedVisualLine = tappedVisualLine,
+                            xInLine = edgeX,
+                            charWidth = metrics.charWidth,
+                            displayStart = span.pillStart,
+                            displayEnd = span.pillEnd,
+                            shrinkEdges = true,
+                        )
+                    ) {
+                        state.emitEvent { InlayHintClick(span.hint) }
+                        return true
+                    }
+                }
+                for (i in lineInlayMap.colorSwatches.indices) {
+                    val swatch = lineInlayMap.colorSwatches[i]
+                    if (isPointInsideDisplayRange(
+                            cachedLine = cachedLine,
+                            tappedVisualLine = tappedVisualLine,
+                            xInLine = edgeX,
+                            charWidth = metrics.charWidth,
+                            displayStart = swatch.displayStart,
+                            displayEnd = swatch.displayEnd,
+                            shrinkEdges = false,
+                        )
+                    ) {
+                        state.emitEvent { DocumentColorClick(swatch.documentColor) }
+                        return true
+                    }
+                }
             }
         }
 
+        val displayColumn = cachedLine.offsetAt(xInLine.coerceAtLeast(0f), localY, metrics.charWidth)
         val docColumn = cachedLine.displayToDocument(displayColumn).coerceIn(0, cachedLine.text.length)
 
         // Document link tap
@@ -328,4 +356,24 @@ internal class HitTester(
         }
         return false
     }
+}
+
+private fun isPointInsideDisplayRange(
+    cachedLine: CachedLine,
+    tappedVisualLine: Int,
+    xInLine: Float,
+    charWidth: Float,
+    displayStart: Int,
+    displayEnd: Int,
+    shrinkEdges: Boolean,
+): Boolean {
+    var hit = false
+    cachedLine.forEachSegment(displayStart, displayEnd, charWidth) { visualLine, left, right ->
+        if (hit || visualLine != tappedVisualLine) return@forEachSegment
+        val inset = if (shrinkEdges) min(charWidth * 0.25f, (right - left) * 0.25f) else 0f
+        if (xInLine > left + inset && xInLine < right - inset) {
+            hit = true
+        }
+    }
+    return hit
 }

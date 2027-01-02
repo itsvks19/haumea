@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import com.itsvks.haumea.editor.EditorState
+import com.itsvks.haumea.editor.settings.InlineDiagnosticsPosition
 import com.itsvks.haumea.editor.internal.rendering.CaretMotion
 import com.itsvks.haumea.editor.internal.rendering.EditorMetrics
 import com.itsvks.haumea.style.cursor.CursorBlinking
@@ -139,6 +140,7 @@ internal fun CaretRevealEffect(
             }
 
             state.prefetch(line, line, measurer, latestStyle.value)
+            state.refreshSelectionInfo()
 
             val cachedLine = state.cachedLine(line)
             val rowStart = state.visualIndex.prefixSum(line)
@@ -265,9 +267,18 @@ internal fun CaretMotionEffect(
             } else {
                 state.cursor
             }
-            Triple(activeCursor, state.textVersion, state.foldVersion)
+            val diagKey = if (state.settings.inlineDiagnostics.enabled &&
+                state.settings.inlineDiagnostics.position == InlineDiagnosticsPosition.BelowLine
+            ) {
+                state.diagnosticsVersion
+            } else {
+                0
+            }
+            Triple(activeCursor, state.textVersion, state.foldVersion + (diagKey shl 16))
         }
             .collectLatest { [rawCursor, textVersion, _] ->
+                // Update visualIndex for BelowLine + onlyCurrentLine diagnostics before reading prefixSum.
+                state.refreshSelectionInfo()
                 val safeOffset = rawCursor.coerceIn(0, state.length)
                 val caretLine = state.buffer.lineOf(safeOffset)
                 if (state.isLineHidden(caretLine)) return@collectLatest

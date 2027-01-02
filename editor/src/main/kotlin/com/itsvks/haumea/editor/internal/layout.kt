@@ -522,6 +522,7 @@ internal fun EditorState.refreshSelectionInfoImpl() {
             val base = if (settings.wordWrap) cache.get(cursorLine)?.visualLines ?: 1 else 1
             visualIndex.set(cursorLine, base + extraVisualLinesFor(cursorLine))
         }
+        clampScroll()
     }
 
     if (settings.matchBrackets && selStart == selEnd && length <= 500_000) {
